@@ -40,19 +40,19 @@ from ruabench.runner.recording.eval_layout import layout_source
 from .episode import build_controller_command, build_worker_command
 from .layouts import (
     ALL_SCENES,
-    ASSET_REPO,
     HERE,
     LAYOUT_RUNTIME_DEFAULTS,
-    asset_source,
     build_identity,
     check_layout,
     identity_matches,
+    layout_file,
     load_layout_source,
     member,
     read_json,
     resolve_assets,
     select_trials,
     sha256_bytes,
+    suite_asset_source,
     task_track,
     trial_id,
 )
@@ -448,7 +448,7 @@ def _run_tier(spec, args, tier, extra, *, written_summaries=None):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", embodiment):
         raise ValueError("--embodiment must be a single manifest directory name")
     factory = resolve_entry(spec, embodiment) if spec.kind != "agent" else None
-    version_doc, manifest_path, table, fetch = load_layout_source(
+    version_doc, manifest_path, table = load_layout_source(
         local_layouts=args.suite, embodiment=embodiment
     )
     default_contract = default_contract_for(spec, embodiment)
@@ -540,13 +540,7 @@ def _run_tier(spec, args, tier, extra, *, written_summaries=None):
         if protocol is not None
         else None
     )
-    asset_info = version_doc.get("assets") or {}
-    if not isinstance(asset_info, dict):
-        raise ValueError(f"unexpected paired asset metadata in version.json: {asset_info!r}")
-    asset_repo = asset_info.get("repository", ASSET_REPO)
-    subdir, asset_revision = asset_source(asset_repo, asset_info.get("revision"))
-    if asset_info.get("asset_root", subdir) != subdir:
-        raise ValueError(f"unexpected paired asset root in version.json: {asset_info}")
+    asset_repo, asset_revision = suite_asset_source(version_doc, mode=tier["mode"])
     release = version_doc.get("release")
     manifest_sha = sha256_bytes(manifest_path.read_bytes())
 
@@ -679,7 +673,7 @@ def _run_tier(spec, args, tier, extra, *, written_summaries=None):
         print(terminal, flush=True)
 
     def checked_layout(row):
-        layout = fetch(f"embodiments/{embodiment}/{row['path']}")
+        layout = layout_file(manifest_path.parent, row["path"])
         check_layout(
             layout,
             row,
