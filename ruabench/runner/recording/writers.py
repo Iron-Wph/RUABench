@@ -576,16 +576,11 @@ class FrameRecorder:
     def _write(self) -> None:
         video = None
         try:
-            import math
             import time
 
             import imageio.v2 as imageio
             import numpy as np
 
-            test_delay = float(os.environ.get("RUABENCH_FRAME_WRITER_TEST_DELAY_S", "0"))
-            if not math.isfinite(test_delay) or not 0 <= test_delay <= 2:
-                raise ValueError("frame writer test delay must be in 0..2 seconds")
-            self.test_delay_s = test_delay
             encoding_options = ["-crf", "14", "-pix_fmt", "yuv420p", "-preset", "ultrafast"]
             if os.environ.get("RUABENCH_VIDEO_RECOVERY") == "1":
                 # Acceptance-only: preserve completed one-second fragments if
@@ -636,8 +631,6 @@ class FrameRecorder:
                             image = image.convert("RGB")
                         rgb = np.asarray(image)
 
-                    if test_delay:
-                        time.sleep(test_delay)
                     video.append_data(rgb)
                     timeline.write(
                         json.dumps(

@@ -46,8 +46,6 @@ parameters:
   - 0.23
   - -0.75
   - 0.55
-  intercept_lead_s: 1.25
-  initial_intercept_lead_s: 2.2
   nominal_window_s: 3.45
   initial_position_jitter_xy_m:
   - 0.05

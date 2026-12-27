@@ -140,7 +140,6 @@ class CartonShipTask(BaseTask):
             "carton_jitter_m",
             "closed_angle_tolerance_rad",
             "closed_rate_tolerance_rad_s",
-            "fold",
             "required_dwell_s",
             "timeout_s",
         }

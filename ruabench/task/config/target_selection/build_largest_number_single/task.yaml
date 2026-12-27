@@ -5,7 +5,6 @@ defaults:
 parameters:
   required_dwell_s: 0.5
   inspection_dwell_s: 0.25
-  inspection_outward_y_offset_m: 0.25
   rule_kind: number
   carrier_speed_m_s: 0.004
   departure_y_m: 0.65

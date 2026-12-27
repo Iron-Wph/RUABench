@@ -4,7 +4,6 @@ from math import cos, isfinite, radians, sin, sqrt
 
 import numpy as np
 
-from ruabench.core.config import as_float
 from ruabench.core.language import instruction_template
 from ruabench.env.scene.scene_types import DeviceCommand, configured_entities
 from ruabench.task.base import TaskResult as TaskResult
@@ -259,12 +258,6 @@ class Task(RuleTask):
         "carrier_group_jitter_m",
         "inspection_dwell_s",
         "lid_root_height_m",
-        "lid_parking_position_m",
-        "lid_overflow_position_m",
-        "lid_stack_pitch_m",
-        "lid_parking_positions_m",
-        "lid_pre_grasp_width_m",
-        "lid_pickup_prediction_limit_s",
     }
 
     def validate_config(self):
@@ -273,38 +266,6 @@ class Task(RuleTask):
             raise ValueError("inspection_dwell_s must be in (0, 2]")
         if not 0.005 <= self.config.lid_root_height_m <= 0.1:
             raise ValueError("The lid anchor must match the declared box geometry")
-        if not 0 < self.config.get("lid_pre_grasp_width_m", 0.05) <= 0.08:
-            raise ValueError("Lid pre-grasp opening must fit the gripper")
-        if not 0 <= self.config.get("lid_pickup_prediction_limit_s", 0.15) <= 1:
-            raise ValueError("Lid pickup prediction must be in [0, 1] seconds")
-        try:
-            as_float(
-                self.config.lid_stack_pitch_m, "lid_stack_pitch_m", min_value=0.001, max_value=0.1
-            )
-        except ValueError:
-            raise ValueError("Stack spacing requires a finite cover height") from None
-        lid = next(
-            e
-            for e in configured_entities(self.task_id, self.config.entities)
-            if e.entity_id == "lid_prototype"
-        )
-        if "angle_limits_rad" not in lid.parameters:
-            parts = lid.parameters["parts"]
-            height = max(p["position"][2] + p["half_size"][2] for p in parts) - min(
-                p["position"][2] - p["half_size"][2] for p in parts
-            )
-            if not height - 1e-8 <= self.config.lid_stack_pitch_m <= height + 0.001:
-                raise ValueError("Stack spacing must match the declared cover geometry")
-        positions = self.config.get("lid_parking_positions_m")
-        if positions is not None and (
-            len(positions) != 5
-            or any(len(p) != 3 or not all(isfinite(v) for v in p) for p in positions)
-        ):
-            raise ValueError("Five separate covers require five finite parking positions")
-        for name in ("lid_parking_position_m", "lid_overflow_position_m"):
-            position = getattr(self.config, name)
-            if len(position) != 3 or not all(isfinite(v) for v in position):
-                raise ValueError(f"{name} requires finite xyz")
 
     @reset_scoring
     def sample_episode(self, seed):

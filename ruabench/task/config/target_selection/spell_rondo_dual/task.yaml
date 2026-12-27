@@ -43,18 +43,10 @@ parameters:
     token_r2_N: N
     token_r2_D: D
     token_r2_O2: O
-  pickup_y_range_m:
-  - -0.34
-  - 0.34
   lost_is_failure: false
   distractor_count: 4
   letter_yaw_rad: 1.5707963267948966
   target_word: RONDO
-  assembly_origin_m:
-  - -0.185
-  - -0.16
-  - 0.8
-  letter_spacing_m: 0.08
   alignment_tolerance_m: 0.018
   gap_range_m:
   - 0.004
@@ -1153,20 +1145,6 @@ overrides:
         support_height_m: 0.02
     workcell_path: ../../../../../assets/scenes/workcells/warehouse/configs/word_assembly_workcell.yaml
     imports:
-    - asset_path: ../../../../../assets/scenes/workcells/warehouse/closed/asset.usd
-      source_prim: /World/Workcell
-      disabled_graphs:
-      - table_frame
-      - table_slab
-      - robot_pedestal
-      - TableSupport
-      - Lighting
-      - ClosedPorts
-      prim_path: /World/WarehouseRoom
-      room_shell: true
-      deactivate_prims:
-      - /World/Workcell/room
-      - /World/Workcell/robot_pedestal
     - asset_path: ../../../../../assets/objects/furniture/wc_robot_pedestal_graphite/asset.usd
       prim_path: /World/LeftArmPedestal
       position:
@@ -1216,70 +1194,3 @@ overrides:
       attachment_spheres: 512
       compact_attachment_cover: true
       full_payload_collision_cache: false
-variants:
-  dual_panda:
-    parameters:
-      assembly_origin_m:
-      - -0.28
-      - -0.2
-      - 0.8
-    overrides:
-      scene:
-        entities:
-        - entity_id: conveyor
-          role: conveyor
-          asset_id: template/cuboid
-          position:
-          - 0.1
-          - 0
-          - 0.82
-          parameters:
-            half_size:
-            - 0.14
-            - 2.05
-            - 0.02
-            reuse_prim: true
-            support_height_m: 0.02
-        - entity_id: arm_base_plate
-          role: static
-          asset_id: template/cuboid
-          position:
-          - -0.56
-          - 0.07
-          - 0.842
-          parameters:
-            half_size:
-            - 0.18
-            - 0.5
-            - 0.008
-            mass_kg: 8.0
-            contact_target: true
-            usd_path: ../../../../../assets/tasks/B-WORD-ASSEMBLY-01/arm_base/plate.usda
-        imports:
-        - asset_path: ../../../../../assets/scenes/workcells/warehouse/closed/asset.usd
-          source_prim: /World/Workcell
-          disabled_graphs:
-          - table_frame
-          - table_slab
-          - robot_pedestal
-          - TableSupport
-          - Lighting
-          - ClosedPorts
-          prim_path: /World/WarehouseRoom
-          room_shell: true
-          deactivate_prims:
-          - /World/Workcell/room
-      robot:
-        motion:
-          trajectory_iterations: 50
-          trajectory_seeds: 4
-          attachment_spheres: 1024
-          compact_attachment_cover: false
-          full_payload_collision_cache: true
-        arms:
-          right:
-            model: models/panda.yaml
-            position_m: [-0.56, -0.16, 0.852]
-          left:
-            model: models/panda.yaml
-            position_m: [-0.56, 0.26, 0.852]

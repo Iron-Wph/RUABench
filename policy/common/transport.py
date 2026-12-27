@@ -1,11 +1,9 @@
 """Bounded HTTP and WebSocket transport for a policy running outside Isaac Python."""
 
 import base64
-import hashlib
 import json
 import logging
 import math
-import os
 import selectors
 import socket
 import ssl
@@ -22,21 +20,26 @@ import cv2
 import numpy as np
 
 from ruabench.core.policy_endpoint import DEFAULT_WS_PATH, PolicyEndpoint
+from ruabench.core.ws_client import (
+    WS_OP_BINARY,
+    WS_OP_CLOSE,
+    WS_OP_PING,
+    WS_OP_PONG,
+    WS_OP_TEXT,
+    BufferedSocket,
+    WsHandshakeError,
+    WsProtocolError,
+    ws_accept_key,
+    ws_connect,
+    ws_recv_message,
+    ws_send_close,
+    ws_send_frame,
+)
 from ruabench.runner.evaluation.drain import WORK_FINISHED_HEADER, remote_work_unconfirmed
 
 MAX_BODY_BYTES = 16 * 1024 * 1024
 MAX_IMAGE_PIXELS = 4096 * 4096
 IMAGE_KEYS = ("main_rgb", "wrist_rgb", "left_wrist_rgb", "right_wrist_rgb")
-_WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-_WS_MAX_HANDSHAKE_BYTES = 16 * 1024
-_WS_IDLE_POLL_S = 0.05
-_WS_IO_TIMEOUT_S = 30.0
-_WS_OP_CONT = 0x0
-_WS_OP_TEXT = 0x1
-_WS_OP_BINARY = 0x2
-_WS_OP_CLOSE = 0x8
-_WS_OP_PING = 0x9
-_WS_OP_PONG = 0xA
 logger = logging.getLogger(__name__)
 
 
@@ -47,10 +50,6 @@ class _PolicyStatusError(RuntimeError):
         super().__init__(message)
         headers = {WORK_FINISHED_HEADER: "1"} if work_finished else {}
         self.response = SimpleNamespace(status_code=status_code, headers=headers)
-
-
-class _WsProtocolError(ValueError):
-    """Raised when a WebSocket peer violates framing or size limits."""
 
 
 def _default_max_body_bytes():
@@ -256,222 +255,6 @@ def _unpack_ws_request(data):
     return op, None
 
 
-def _xor_mask_inplace(buf: bytearray, start: int, length: int, mask: bytes) -> None:
-    if length <= 0:
-        return
-    mv = memoryview(buf)[start : start + length]
-    n4 = (length // 4) * 4
-    if n4:
-        mask_u32 = np.frombuffer(mask, dtype=np.uint32)[0]
-        words = np.frombuffer(mv[:n4], dtype=np.uint32)
-        np.bitwise_xor(words, mask_u32, out=words)
-    for idx in range(n4, length):
-        mv[idx] ^= mask[idx & 3]
-
-
-def _ws_accept_key(sec_key: str) -> str:
-    digest = hashlib.sha1(sec_key.encode("ascii") + _WS_GUID).digest()
-    return base64.b64encode(digest).decode("ascii")
-
-
-def _ws_send_frame(sock, opcode: int, parts, total_len: int, *, mask: bool) -> None:
-    mask_bit = 0x80 if mask else 0x00
-    if total_len < 126:
-        header = struct.pack("!BB", 0x80 | opcode, mask_bit | total_len)
-    elif total_len <= 0xFFFF:
-        header = struct.pack("!BBH", 0x80 | opcode, mask_bit | 126, total_len)
-    else:
-        header = struct.pack("!BBQ", 0x80 | opcode, mask_bit | 127, total_len)
-    mask_key = os.urandom(4) if mask else b""
-    prefix_len = len(header) + len(mask_key)
-    frame = bytearray(prefix_len + total_len)
-    frame[: len(header)] = header
-    if mask:
-        frame[len(header) : prefix_len] = mask_key
-    pos = prefix_len
-    for part in parts:
-        part_len = len(part)
-        if part_len:
-            frame[pos : pos + part_len] = part
-            pos += part_len
-    if mask:
-        _xor_mask_inplace(frame, prefix_len, total_len, mask_key)
-    sock.sendall(frame)
-
-
-def _ws_send_close(sock, code: int = 1000, *, mask: bool = False) -> None:
-    try:
-        _ws_send_frame(sock, _WS_OP_CLOSE, [struct.pack("!H", code)], 2, mask=mask)
-    except OSError:
-        pass
-
-
-class _BufferedSocket:
-    """Minimal buffered reader around a blocking TCP/TLS socket."""
-
-    def __init__(self, sock):
-        self.sock = sock
-        self._buf = bytearray()
-        self._pos = 0
-
-    def has_buffered(self) -> bool:
-        return self._pos < len(self._buf)
-
-    def push_bytes(self, data: bytes) -> None:
-        if data:
-            self._buf.extend(data)
-
-    def read_until(self, delimiter: bytes, max_bytes: int) -> bytes:
-        while True:
-            idx = self._buf.find(delimiter, self._pos)
-            if idx != -1:
-                end = idx + len(delimiter)
-                out = bytes(self._buf[self._pos : end])
-                self._pos = end
-                if self._pos == len(self._buf):
-                    self._buf.clear()
-                    self._pos = 0
-                return out
-            if len(self._buf) - self._pos >= max_bytes:
-                raise _WsProtocolError("WS handshake header exceeds size limit")
-            chunk = self.sock.recv(4096)
-            if not chunk:
-                raise EOFError("Incomplete WS handshake")
-            self._buf.extend(chunk)
-
-    def read_exact_bytearray(self, n: int) -> bytearray:
-        out = bytearray(n)
-        if n == 0:
-            return out
-        filled = 0
-        avail = len(self._buf) - self._pos
-        if avail > 0:
-            take = min(avail, n)
-            out[:take] = self._buf[self._pos : self._pos + take]
-            self._pos += take
-            filled = take
-            if self._pos == len(self._buf):
-                self._buf.clear()
-                self._pos = 0
-        mv = memoryview(out)
-        while filled < n:
-            got = self.sock.recv_into(mv[filled:])
-            if got == 0:
-                raise EOFError("Incomplete WS frame")
-            filled += got
-        return out
-
-    def read_idle_header(self, poll_s: float, shutdown_event: threading.Event, register_idle):
-        if len(self._buf) - self._pos >= 2:
-            return self.read_exact_bytearray(2)
-        first = bytearray(1)
-        mv = memoryview(first)
-        if len(self._buf) - self._pos == 1:
-            first[0] = self._buf[self._pos]
-            self._buf.clear()
-            self._pos = 0
-            got_first = True
-        else:
-            got_first = False
-        while not got_first:
-            if shutdown_event.is_set():
-                return None
-            self.sock.settimeout(poll_s)
-            register_idle(self.sock, True)
-            try:
-                got = self.sock.recv_into(mv)
-            except TimeoutError:
-                continue
-            except OSError:
-                if shutdown_event.is_set():
-                    return None
-                raise
-            finally:
-                register_idle(self.sock, False)
-            if got == 0:
-                return None
-            got_first = True
-        self.sock.settimeout(_WS_IO_TIMEOUT_S)
-        second = self.read_exact_bytearray(1)
-        out = bytearray(2)
-        out[0] = first[0]
-        out[1] = second[0]
-        return out
-
-
-def _ws_recv_message(
-    bsock: _BufferedSocket,
-    max_body_bytes,
-    *,
-    expect_masked: bool,
-    reply_mask: bool,
-    shutdown_event: threading.Event | None = None,
-    register_idle=None,
-):
-    message_opcode = None
-    assembled = None
-    while True:
-        if shutdown_event is not None and assembled is None and register_idle is not None:
-            head = bsock.read_idle_header(_WS_IDLE_POLL_S, shutdown_event, register_idle)
-            if head is None:
-                return None
-        else:
-            head = bsock.read_exact_bytearray(2)
-
-        b0, b1 = head[0], head[1]
-        if b0 & 0x70:
-            raise _WsProtocolError("Unsupported WebSocket RSV bits")
-        fin = bool(b0 & 0x80)
-        opcode = b0 & 0x0F
-        masked = bool(b1 & 0x80)
-        length = b1 & 0x7F
-        if masked != expect_masked:
-            raise _WsProtocolError("Unexpected WebSocket frame masking")
-        if length == 126:
-            length = struct.unpack("!H", bsock.read_exact_bytearray(2))[0]
-        elif length == 127:
-            length = struct.unpack("!Q", bsock.read_exact_bytearray(8))[0]
-
-        is_control = opcode >= 0x8
-        if is_control:
-            if not fin or length > 125:
-                raise _WsProtocolError("Invalid WebSocket control frame")
-        else:
-            limit = max_body_bytes()
-            current = 0 if assembled is None else len(assembled)
-            if length > limit or current + length > limit:
-                raise _WsProtocolError("WS body exceeds the transport size limit")
-
-        mask_key = bytes(bsock.read_exact_bytearray(4)) if masked else b""
-        payload = bsock.read_exact_bytearray(length)
-        if masked:
-            _xor_mask_inplace(payload, 0, length, mask_key)
-
-        if opcode == _WS_OP_CLOSE:
-            _ws_send_close(bsock.sock, 1000, mask=reply_mask)
-            return None
-        if opcode == _WS_OP_PING:
-            _ws_send_frame(bsock.sock, _WS_OP_PONG, [payload], len(payload), mask=reply_mask)
-            continue
-        if opcode == _WS_OP_PONG:
-            continue
-        if opcode in (_WS_OP_BINARY, _WS_OP_TEXT):
-            if message_opcode is not None:
-                raise _WsProtocolError("Unexpected new WebSocket data frame during fragmentation")
-            if fin:
-                return opcode, payload
-            message_opcode = opcode
-            assembled = payload
-        elif opcode == _WS_OP_CONT:
-            if message_opcode is None or assembled is None:
-                raise _WsProtocolError("Unexpected WebSocket continuation frame")
-            assembled.extend(payload)
-            if fin:
-                return message_opcode, assembled
-        else:
-            raise _WsProtocolError(f"Unsupported WebSocket opcode: {opcode}")
-
-
 def _read_body(stream, headers, max_body_bytes):
     lengths = headers.get_all("Content-Length", [])
     if len(lengths) != 1 or not lengths[0].isdigit() or headers.get("Transfer-Encoding"):
@@ -561,80 +344,27 @@ class HttpPolicyClient:
                 pass
 
     def _ws_connect_unlocked(self) -> None:
-        raw_sock = socket.create_connection(
-            (self._address.hostname, self._address.port), timeout=self.timeout_s
-        )
-        sock = raw_sock
         try:
-            raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            if self._address.scheme == "wss":
-                context = ssl.create_default_context()
-                sock = context.wrap_socket(raw_sock, server_hostname=self._address.hostname)
-            sock.settimeout(self.timeout_s)
-            sec_key = base64.b64encode(os.urandom(16)).decode("ascii")
-            handshake = (
-                f"GET {self._address.ws_path} HTTP/1.1\r\n"
-                f"Host: {self._address.host_header}\r\n"
-                "Upgrade: websocket\r\n"
-                "Connection: Upgrade\r\n"
-                f"Sec-WebSocket-Key: {sec_key}\r\n"
-                "Sec-WebSocket-Version: 13\r\n"
-                "\r\n"
-            ).encode("ascii")
-            sock.sendall(handshake)
-            bsock = _BufferedSocket(sock)
-            head_bytes = bsock.read_until(b"\r\n\r\n", _WS_MAX_HANDSHAKE_BYTES)
-            lines = head_bytes.decode("iso-8859-1").split("\r\n")
-            status_parts = lines[0].split(" ", 2)
-            if len(status_parts) < 2 or not status_parts[0].startswith("HTTP/1."):
-                raise ValueError("Invalid WebSocket handshake response")
-            status_code = int(status_parts[1])
-            reason = status_parts[2] if len(status_parts) > 2 else ""
-            headers = {}
-            for line in lines[1:]:
-                if not line:
-                    continue
-                if ":" not in line:
-                    raise ValueError("Malformed WebSocket handshake header")
-                key, value = line.split(":", 1)
-                headers[key.strip().lower()] = value.strip()
-            if status_code != 101:
-                work_finished = headers.get(WORK_FINISHED_HEADER.lower()) == "1"
-                detail = reason or "WebSocket upgrade rejected"
-                raw_len = headers.get("content-length", "")
-                if raw_len.isdigit():
-                    body_len = int(raw_len)
-                    if 0 < body_len <= self._max_body_bytes():
-                        try:
-                            err_body = bsock.read_exact_bytearray(body_len)
-                            detail = _loads(bytes(err_body)).get("error", detail)
-                        except (OSError, EOFError, ValueError):
-                            pass
-                raise _PolicyStatusError(
-                    f"Policy HTTP {status_code}: {detail}",
-                    status_code=status_code,
-                    work_finished=work_finished,
-                )
-            if headers.get("upgrade", "").lower() != "websocket":
-                raise ValueError("Missing Upgrade: websocket header")
-            conn_tokens = {tok.strip().lower() for tok in headers.get("connection", "").split(",")}
-            if "upgrade" not in conn_tokens:
-                raise ValueError("Missing Connection: Upgrade header")
-            if headers.get("sec-websocket-accept") != _ws_accept_key(sec_key):
-                raise ValueError("Invalid Sec-WebSocket-Accept header")
-            self._ws_sock = sock
-            self._ws_buf = bsock
-        except Exception:
-            try:
-                sock.close()
-            except OSError:
-                pass
-            if sock is not raw_sock:
+            bsock = ws_connect(
+                self._address,
+                timeout_s=self.timeout_s,
+                max_error_body_bytes=self._max_body_bytes,
+            )
+        except WsHandshakeError as exc:
+            work_finished = exc.headers.get(WORK_FINISHED_HEADER.lower()) == "1"
+            detail = exc.reason or "WebSocket upgrade rejected"
+            if exc.body:
                 try:
-                    raw_sock.close()
-                except OSError:
+                    detail = _loads(exc.body).get("error", detail)
+                except ValueError:
                     pass
-            raise
+            raise _PolicyStatusError(
+                f"Policy HTTP {exc.status_code}: {detail}",
+                status_code=exc.status_code,
+                work_finished=work_finished,
+            ) from exc
+        self._ws_sock = bsock.sock
+        self._ws_buf = bsock
 
     def _ws_has_pending_read_unlocked(self) -> bool:
         sock = self._ws_sock
@@ -682,13 +412,13 @@ class HttpPolicyClient:
                     self._ws_close_unlocked()
                     break
                 payload = self._ws_buf.read_exact_bytearray(length)
-                if opcode == _WS_OP_PING:
-                    _ws_send_frame(self._ws_sock, _WS_OP_PONG, [payload], len(payload), mask=True)
+                if opcode == WS_OP_PING:
+                    ws_send_frame(self._ws_sock, WS_OP_PONG, [payload], len(payload), mask=True)
                     continue
-                if opcode == _WS_OP_PONG:
+                if opcode == WS_OP_PONG:
                     continue
-                if opcode == _WS_OP_CLOSE:
-                    _ws_send_close(self._ws_sock, 1000, mask=True)
+                if opcode == WS_OP_CLOSE:
+                    ws_send_close(self._ws_sock, 1000, mask=True)
                 self._ws_close_unlocked()
                 break
             except (OSError, EOFError, ValueError):
@@ -703,8 +433,8 @@ class HttpPolicyClient:
             try:
                 self._ws_ensure_connected_unlocked()
                 self._ws_sock.settimeout(self.timeout_s)
-                _ws_send_frame(self._ws_sock, _WS_OP_BINARY, parts, total_len, mask=True)
-                reply = _ws_recv_message(
+                ws_send_frame(self._ws_sock, WS_OP_BINARY, parts, total_len, mask=True)
+                reply = ws_recv_message(
                     self._ws_buf,
                     self._max_body_bytes,
                     expect_masked=False,
@@ -713,7 +443,7 @@ class HttpPolicyClient:
                 if reply is None:
                     raise EOFError("Policy WebSocket closed before replying")
                 opcode, body = reply
-                if opcode not in (_WS_OP_BINARY, _WS_OP_TEXT):
+                if opcode not in (WS_OP_BINARY, WS_OP_TEXT):
                     raise ValueError("Unexpected WebSocket response opcode")
                 envelope = _loads(bytes(body))
             except _PolicyStatusError:
@@ -783,15 +513,6 @@ class HttpPolicyClient:
         return self._http_request("/infer", _encode_observation(observation))
 
 
-class WsPolicyClient(HttpPolicyClient):
-    """Explicit WebSocket policy client requiring a ws:// or wss:// endpoint."""
-
-    def __init__(self, endpoint: str, timeout_s=30, *, max_body_bytes=_default_max_body_bytes):
-        super().__init__(endpoint, timeout_s=timeout_s, max_body_bytes=max_body_bytes)
-        if not self.is_websocket:
-            raise ValueError("endpoint must be a WS(S) URL")
-
-
 class _PolicyHTTPServer(ThreadingHTTPServer):
     """Dual-protocol HTTP + WebSocket server with immediate idle-WS shutdown."""
 
@@ -856,7 +577,7 @@ def make_server(
             else:
                 envelope["body"] = body
             encoded = encode(envelope)
-            _ws_send_frame(self.connection, _WS_OP_BINARY, [encoded], len(encoded), mask=False)
+            ws_send_frame(self.connection, WS_OP_BINARY, [encoded], len(encoded), mask=False)
 
         def _serve_websocket(self):
             upgrade = self.headers.get("Upgrade", "")
@@ -882,7 +603,7 @@ def make_server(
                 )
                 return
 
-            accept = _ws_accept_key(sec_key)
+            accept = ws_accept_key(sec_key)
             self.wfile.write(
                 (
                     "HTTP/1.1 101 Switching Protocols\r\n"
@@ -898,11 +619,11 @@ def make_server(
                 self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             except OSError:
                 pass
-            bsock = _BufferedSocket(self.connection)
+            bsock = BufferedSocket(self.connection)
             try:
                 while not self.server._shutdown_event.is_set():
                     try:
-                        message = _ws_recv_message(
+                        message = ws_recv_message(
                             bsock,
                             max_body_bytes,
                             expect_masked=True,
@@ -910,14 +631,14 @@ def make_server(
                             shutdown_event=self.server._shutdown_event,
                             register_idle=self.server._register_idle_ws,
                         )
-                    except _WsProtocolError as exc:
+                    except WsProtocolError as exc:
                         code = 1009 if "size limit" in str(exc) else 1002
-                        _ws_send_close(self.connection, code, mask=False)
+                        ws_send_close(self.connection, code, mask=False)
                         return
                     if message is None:
                         return
                     opcode, raw_data = message
-                    if opcode != _WS_OP_BINARY:
+                    if opcode != WS_OP_BINARY:
                         self._ws_send_envelope(
                             400,
                             error="Expected a binary WebSocket frame",
@@ -960,9 +681,9 @@ def make_server(
                             work_finished=not remote_work_unconfirmed(exc),
                         )
                         continue
-                    _ws_send_frame(
+                    ws_send_frame(
                         self.connection,
-                        _WS_OP_BINARY,
+                        WS_OP_BINARY,
                         [encoded_reply],
                         len(encoded_reply),
                         mask=False,

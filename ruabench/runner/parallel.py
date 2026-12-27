@@ -9,7 +9,6 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass
-from importlib import import_module
 from multiprocessing import resource_tracker
 from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
@@ -297,9 +296,6 @@ def environment_worker(
     action_mode,
     source_factory,
     connection,
-    *,
-    environment_override,
-    shared_replies,
     parent_pid=None,
 ):
     """Keep Isaac application creation and stepping on its process's main thread."""
@@ -318,19 +314,14 @@ def environment_worker(
 
     watchdog_stop = watch_parent_process(parent_pid, on_parent_exit=_on_parent_exit, grace_s=4.0)
 
-    connection = shared_replies(connection, reuse_buffers=True)
+    connection = SharedReplies(connection, reuse_buffers=True)
     session = None
     env = None
     try:
         session = SimulationSession()
-        if environment_override is not None:
-            env = environment_override(
-                config, session=session, source_factory=source_factory, action_mode=action_mode
-            )
-        else:
-            env = session.create_environment(
-                config, source_factory=source_factory, action_mode=action_mode
-            )
+        env = session.create_environment(
+            config, source_factory=source_factory, action_mode=action_mode
+        )
         env_ref[0] = env
         env.collection_readiness = False
         pending = None
@@ -386,7 +377,9 @@ def environment_worker(
                             env.build_action_controllers()
                             env._finish_setup(setup_started)
                         if env._iterator is None:
-                            env._iterator = env._iterations(resume=env.epoch is not None)
+                            env._iterator = env.rollout_runner.iterations(
+                                resume=env.epoch is not None
+                            )
                         connection.send(("ok", result))
                     elif operation in {"action_spec", "observation_spec"}:
                         connection.send(("ok", getattr(env, operation)))
@@ -424,7 +417,7 @@ def environment_worker(
                     except StopIteration:
                         env._iterator = None
                     except RealtimeOverrun as exc:
-                        env._invalidate_overrun(exc)
+                        env.reporter.invalidate_overrun(exc)
                         env._iterator = None
                     except Exception:
                         env.invalidate_remaining(traceback.format_exc())
@@ -455,7 +448,7 @@ def environment_worker(
                     pending = None
                 elif finished and observation_ready():
                     observation = env.observe(_transport=True)
-                    info = env._info()
+                    info = env.reporter.info()
                     terminated = np.asarray(
                         [not s.active and s.outcome in {"success", "failure"} for s in env.slots]
                     )
@@ -465,7 +458,7 @@ def environment_worker(
                             for s in env.slots
                         ]
                     )
-                    reward = env._reward(info["success"])
+                    reward = env.reporter.reward(info["success"])
                     if keys is None:
                         connection.send(("ok", (observation, reward, terminated, truncated, info)))
                         pending = None
@@ -514,7 +507,7 @@ def environment_worker(
                 and any(s.active for s in env.slots)
             ):
                 # A partial reset after every previous slot terminated starts another run segment.
-                env._iterator = env._iterations(resume=True)
+                env._iterator = env.rollout_runner.iterations(resume=True)
     except (EOFError, BrokenPipeError):
         pass
     except Exception:
@@ -640,11 +633,3 @@ def _exchange(self, operation, arguments):
     if reply[0] == "error":
         raise RuntimeError(reply[1])
     return reply[1]
-
-
-def __getattr__(name):
-    """Preserve historical imports while all environments use the common implementation."""
-    if name in {"ParallelRun", "RUABenchEnvironment", "EnvironmentSlot"}:
-        environment = import_module("ruabench.runner.environment")
-        return getattr(environment, "RUABenchEnvironment" if name == "ParallelRun" else name)
-    raise AttributeError(name)

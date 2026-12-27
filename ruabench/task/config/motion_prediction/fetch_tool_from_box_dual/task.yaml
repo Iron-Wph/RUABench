@@ -27,17 +27,12 @@ parameters:
   belt_speed_m_s: 0.015
   delivery:
     stable_s: 0.6
-    edge_margin_m: 0.01
     support_tolerance_m: 0.004
     support_force_min_n: 0.1
     release_contact_max_n: 0.02
-    open_width_min_m: 0.065
     withdraw_distance_m: 0.12
     max_speed_m_s: 0.02
     max_angular_speed_rad_s: 0.15
-    transfer_height_m: 1.0
-    transfer_lane_y_m: 0.24
-    release_gap_m: 0.004
 randomization:
   # Legacy swapped slots are retained for reproducible baseline comparisons.
   tool_slots_m:
@@ -124,6 +119,7 @@ entities:
   - 0.888
   asset: ../../../../../assets/objects/tools/pliers/robodojo_yellow_handle/parameters.yaml
   parameters:
+    realtime_collider: true
     collider_contacts: false
     measure_all_arm_contacts: true
     support_contacts:
@@ -311,6 +307,7 @@ variants:
       position: [0.115, -0.605, 0.888]
       asset: ../../../../../assets/objects/tools/pliers/robodojo_yellow_handle/parameters.yaml
       parameters:
+        realtime_collider: true
         collider_contacts: false
         measure_all_arm_contacts: true
         support_contacts: [toolbox]
@@ -389,17 +386,12 @@ variants:
       belt_speed_m_s: 0.025
       delivery:
         stable_s: 0.6
-        edge_margin_m: 0.01
         support_tolerance_m: 0.004
         support_force_min_n: 0.1
         release_contact_max_n: 0.02
-        open_width_min_m: 0.065
         withdraw_distance_m: 0.12
         max_speed_m_s: 0.02
         max_angular_speed_rad_s: 0.15
-        transfer_height_m: 1.06
-        transfer_lane_y_m: 0.24
-        release_gap_m: 0.004
     overrides:
       robot:
 # Mirror XY placement with role-specific heights from CPU IK; native validation pending.

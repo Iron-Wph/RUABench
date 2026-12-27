@@ -1,6 +1,5 @@
 # ARX5 (X5A) + Sharpa Wave01 right dexterous hand (6 arm + 22 hand = 28 DoF).
 name: arx5_sharpa_right
-base_arm: arx5
 end_effector_type: dexterous_hand
 usd_path: ../../../../assets/robots/arx5_sharpa/arx5_sharpa_right_compliant.usda
 planner_model: ../../../../assets/robots/arx5_sharpa/curobo_right_compact.yml

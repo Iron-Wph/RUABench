@@ -39,7 +39,6 @@ from ruabench.task.shared.scoring.score_window import ScoreWindow
 
 __all__ = [
     "DOCUMENTS",
-    "DualStampTask",
     "EDGE_M",
     "PAPER_HALF_M",
     "PICKUP_REGION_M",

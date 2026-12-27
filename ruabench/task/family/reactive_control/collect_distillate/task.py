@@ -167,7 +167,6 @@ class DistillationShutdownTask(ContinuousTask):
     instruction = instruction_template("L-DISTILL-01")
     config_fields = ContinuousTask.config_fields | frozenset(
         {
-            "distillation_shutdown",
             "model",
             "visual_hz",
             "receiver_min_ml",

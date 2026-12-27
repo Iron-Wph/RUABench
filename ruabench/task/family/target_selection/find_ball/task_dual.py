@@ -1,11 +1,4 @@
-"""Parallel dual-Panda expansion of CUP-SEARCH-01.
-
-CUP-SEARCH-01 uses one Panda. This task keeps that arm and loads two of them
-through the named-arm interface (the same robots list and arms stage added for
-dual ARX5). Both arms operate in parallel. The lighter cup is opened first.
-The other cup stays on the turntable once the ball is visible. The free arm
-takes the ball while the arm that uncovered it puts that cup down.
-"""
+"""One arm lifts a cup while the other retrieves the revealed ball."""
 
 from collections import Counter
 from dataclasses import replace
@@ -19,8 +12,6 @@ from ruabench.task.base import TaskResult, TaskStatus
 from ruabench.task.family.target_selection.find_ball.task import Task, covers_ball
 from ruabench.task.shared.predicates import grasp_contact_n, max_hand_contact_n, speed
 from ruabench.task.shared.scoring.score_window import ScoreWindow
-
-__all__ = ["DualCupSearchTask", "catcher_arm_for"]
 
 
 def catcher_arm_for(hidden_cup):
@@ -456,6 +447,11 @@ class DualCupSearchTask(Task):
             or cls._dual_supported(state, name, "turntable", radius=0.18)
         )
 
+    def cups_safe(self, state, safe=None):
+        if safe is None:
+            safe = {name: self.cup_safe(state, name) for name in ("cup0", "cup1")}
+        return all(safe.values())
+
     def ball_delivered(self, state):
         ball, bowl = state["entities"]["ball"], state["entities"]["bowl"]
         inside = all(
@@ -769,9 +765,10 @@ class DualCupSearchTask(Task):
             if delivery is None:
                 continue
             safe = {n: self.cup_safe(delivery, n) for n in ("cup0", "cup1")}
+            all_safe = self.cups_safe(delivery, safe)
             delivered = self.ball_delivered(delivery)
-            result = failure or self.delivery_result(delivery, all(safe.values()), delivered)
+            result = failure or self.delivery_result(delivery, all_safe, delivered)
             self._substep_eval_time = sim_time_s
             if result.status != TaskStatus.RUNNING:
-                self._score_result(result, safe, delivered)
+                self._score_result(result, safe, delivered, all_safe=all_safe)
                 break

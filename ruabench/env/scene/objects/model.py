@@ -401,6 +401,11 @@ class SceneObject(ObjectVisuals, ObjectStateReader, ObjectContacts):
                 shared._ruabench_refresh_batched_wrench_pose = True
             for index, obj in enumerate(objects):
                 obj._cpu_wrench_command = None
+                obj._cpu_wrench_fast = None
+                obj._fast_row_i = -1
+                obj._batch_reg = None
+                obj._batch_reg_offset = None
+                obj._batch_reg_gen = -1
                 obj.body = shared
                 obj.body_index = index
                 obj._env_ids = torch.tensor([index], device=obj.sim.device)

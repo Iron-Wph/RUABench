@@ -140,15 +140,8 @@ overrides:
     workcell_path: ../../../../../assets/scenes/workcells/rust_pickling/configs/dual_arx5_workcell.yaml
     imports:
     - asset_path: ../../../../../assets/scenes/workcells/warehouse/closed/asset.usd
-      source_prim: /World/Workcell
-      disabled_graphs:
-      - table_frame
-      - table_slab
-      - robot_pedestal
-      - TableSupport
-      - Lighting
-      prim_path: /World/WarehouseRoom
-      room_shell: true
+      source_prim: /World/Workcell/workroom
+      prim_path: /World/Workcell/workroom
       deactivate_prims:
       - /World/Workcell/Room
       - /World/Workcell/robot_pedestal

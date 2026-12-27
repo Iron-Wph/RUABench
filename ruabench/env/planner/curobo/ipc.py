@@ -3,7 +3,6 @@
 import json
 import time
 from concurrent.futures import Future
-from math import isfinite
 from pathlib import Path
 from time import monotonic
 
@@ -17,12 +16,13 @@ class ProcessPlanner:
     # Native planning retains separately bounded planning and execution phases.
     split_phase_timeouts = True
 
-    def __init__(self, config, robot, output_dir, *, parallel=False, robots=None):
+    def __init__(self, config, robot, output_dir, *, parallel=False, robots=None, clock=monotonic):
         import queue
 
         self.config, self.robot = dict(config), robot
         self.robots = list(robots) if robots is not None else [robot]
         self.parallel = parallel
+        self._clock = clock
         self.output_dir = Path(output_dir)
         self.process = None
         self.metadata = {}
@@ -36,7 +36,6 @@ class ProcessPlanner:
         self.completion_receipt = None
 
     worker_kind = "planner"
-    _reply_clock = staticmethod(monotonic)
 
     def start(self, scene=None, current=None):
         import os
@@ -215,7 +214,7 @@ class ProcessPlanner:
                     reply = json.loads(line.removeprefix("RUABENCH_REPLY "))
                     receipt = self._receipts.pop(reply.get("command_id"), None)
                     if receipt is not None:
-                        receipt.set_result(self._reply_clock())
+                        receipt.set_result(self._clock())
                     self.replies.put_nowait(reply)
                 except Full:
                     raise RuntimeError("planner reply queue full") from None
@@ -558,21 +557,6 @@ def worker_main():
                         ):
                             raise ValueError("planner request changed the initialized robot model")
                         backend.robots[robot["robot_id"]] = robot
-                    import os
-
-                    test_delay = float(os.environ.get("RUABENCH_PLANNER_TEST_DELAY_S", "0"))
-                    if not isfinite(test_delay) or not 0 <= test_delay <= 2:
-                        raise ValueError("planner test delay must be in 0..2 seconds")
-                    if test_delay:
-                        if trace:
-                            trace.event(
-                                "test_delay_started",
-                                command_id=packet["command_id"],
-                                requested_delay_s=test_delay,
-                            )
-                        time.sleep(test_delay)
-                        if trace:
-                            trace.event("test_delay_finished", command_id=packet["command_id"])
                     reply(
                         {
                             **backend.plan(packet),

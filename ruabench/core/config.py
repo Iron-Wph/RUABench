@@ -119,14 +119,6 @@ def as_range(value, name, *, allow_equal=True) -> tuple[float, float]:
     return lo, hi
 
 
-def reject_unknown_keys(mapping_obj, allowed, context):
-    if not isinstance(mapping_obj, Mapping):
-        raise ValueError(f"{context} must be a mapping")
-    unknown = set(mapping_obj).difference(allowed)
-    if unknown:
-        raise ValueError(f"unknown {context} fields: {sorted(unknown, key=str)}")
-
-
 # --- YAML I/O and path utilities ---
 
 
@@ -170,10 +162,6 @@ def _mapping(loader, node, deep=False):
 
 
 StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
-
-
-def read_yaml(path):
-    return yaml.load(Path(path).read_text(encoding="utf-8"), Loader=StrictLoader)
 
 
 def keys(value, required, optional=(), context="configuration"):
@@ -361,6 +349,10 @@ def _prepare_scene_paths(result: dict, base_dir: Path) -> None:
         declaration["asset_path"] = resolve_path(
             declaration["asset_path"], base_dir, "import.asset_path"
         )
+        if "realtime_asset_path" in declaration:
+            declaration["realtime_asset_path"] = resolve_path(
+                declaration["realtime_asset_path"], base_dir, "import.realtime_asset_path"
+            )
 
 
 _GROUP_PATH_PREPARERS = {

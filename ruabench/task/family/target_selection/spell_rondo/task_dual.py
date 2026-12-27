@@ -1,12 +1,4 @@
-"""Dual-Panda expansion of WORD-ASSEMBLY-01.
-
-The belt, letters, distractors, word pose and success check stay exactly as
-in WORD-ASSEMBLY-01. A second Franka Panda stands on a shared metal plate
-beside the original pedestal, driven through the same named-arm interface as
-dual_arx5. Both arms grasp and place in one control frame. The centered arm
-takes letters on the left of the belt. The side arm takes letters once they
-have travelled in front of it.
-"""
+"""Two arms pick letters from the conveyor and spell RONDO together."""
 
 from dataclasses import replace
 from itertools import product

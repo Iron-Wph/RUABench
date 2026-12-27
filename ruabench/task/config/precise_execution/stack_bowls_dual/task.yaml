@@ -16,10 +16,6 @@ parameters:
   - [0.09, 0.15]
   - [-0.47, -0.42]
   - [-0.84, -0.77]
-  staging_positions_xy_m:
-    part0: [-0.16, 0.16]
-    part1: [-0.16, -0.02]
-    part2: [-0.16, -0.49]
 entities:
 - entity_id: table_support
   role: static
@@ -86,6 +82,7 @@ entities:
   position: [0.1, -0.12, 0.8482]
   asset: ../../../../../assets/objects/containers/serving_plate/blue_ring_130/parameters.yaml
   parameters:
+    realtime_collider: stack
     support_contacts: []
     passive_contacts: true
     collider_contacts: false
@@ -143,35 +140,6 @@ overrides:
       enable_translucency: false
 randomization:
   pickup_jitter_m: [0.0, 0.0]
-variants:
-  dual_panda:
-    parameters:
-      receiver_x_m: [-0.23, -0.18]
-      receiver_y_m: [-0.29, -0.2]
-    overrides:
-      scene:
-        imports:
-        - asset_path: ../../../../../assets/objects/furniture/wc_robot_pedestal_graphite/asset.usd
-          prim_path: /World/RobotAPedestal
-          position: [-0.547, -0.645, 0]
-          scale: [1, 1, 1]
-          visual_only: false
-          deactivate_prims: [/World/Workcell/robot_pedestal]
-        - asset_path: ../../../../../assets/objects/furniture/wc_robot_pedestal_graphite/asset.usd
-          prim_path: /World/RobotBPedestal
-          position: [-0.547, 0.155, 0]
-          scale: [1, 1, 1]
-          visual_only: false
-      robot:
-        motion: {attachment_spheres: 2048, compact_attachment_cover: false, full_payload_collision_cache: true, trajectory_seeds: 2, trajectory_iterations: 50, trajectory_time_scale: 1.5}
-        arms:
-          right:
-            model: models/panda.yaml
-            position_m: [-0.547, -0.645, 0.852]
-          left:
-            model: models/panda.yaml
-            position_m: [-0.547, 0.155, 0.852]
-        initial_joint_positions_rad: [0, -0.7853981633974483, 0, -2.356194490192345, 0, 1.5707963267948966, 0.7853981633974483]
 distractors:
   enabled: true
   profile: background_clutter

@@ -1,4 +1,4 @@
-"""Set the movable bookend while the opposite Panda guards the leaning book."""
+"""Set the movable bookend while the other arm guards the leaning book."""
 
 from dataclasses import replace
 from math import atan2, cos, sin, sqrt
@@ -257,7 +257,7 @@ class BookExtractDualTask(BookExtractTask):
 
     def _left_bookend_pickup(self, bookend):
         x, y, z = bookend.position
-        # Keep the original desk props and use a clear pickup patch near the left Panda.
+        # Keep the original desk props and use a clear pickup patch near the left arm.
         occupied = []
         for entity in self.definitions:
             if entity.entity_id not in self.config.distractor_ids:

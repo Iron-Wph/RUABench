@@ -31,16 +31,7 @@ from ruabench.task.shared.scoring import (
 )
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
-__all__ = [
-    "Config",
-    "ManualFoamModel",
-    "ManualSyringeInvalidError",
-    "POSITION_RESOLUTION_M",
-    "Process",
-    "SEGMENTS",
-    "Task",
-    "vessel_visual_commands",
-]
+__all__ = ["Config", "Process", "SEGMENTS", "Task"]
 
 # Engineering foam-control model with conserved active/inactive antifoam.
 #
@@ -534,10 +525,6 @@ class ManualFoamModel:
     @property
     def high_water_q(self):
         return self._high_water_units * POSITION_RESOLUTION_M
-
-    @property
-    def unforced_travel_m(self):
-        return self._unforced_units * POSITION_RESOLUTION_M
 
     def advance(self, dt, sample):
         if self.process.done or self.failure:

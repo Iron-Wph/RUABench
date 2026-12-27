@@ -305,6 +305,8 @@ def sample_clutter(task, seed):
             solver_velocity_iteration_count=1,
             rigid_properties=rigid_props,
         )
+        if task.uses_realtime_colliders:
+            params.setdefault("realtime_collider", "original")
         name = f"clutter{i}"
         entities.append(
             EntitySpec(
@@ -588,6 +590,8 @@ def dual_sample_clutter(task, seed):
                 solver_velocity_iteration_count=1,
                 rigid_properties=rigid_props,
             )
+        if task.uses_realtime_colliders:
+            params.setdefault("realtime_collider", "original")
         name = f"clutter{i}"
         entities.append(
             EntitySpec(

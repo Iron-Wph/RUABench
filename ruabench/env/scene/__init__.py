@@ -14,8 +14,4 @@ def __getattr__(name):
 
         globals()[name] = SceneManager
         return SceneManager
-    if name == "contact_reader":
-        from ruabench.env.scene import physics
-
-        return physics.contact_reader
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -23,6 +23,7 @@ from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.substep_guards import substep_local_position
 
 _DEFAULT_HANDLING = {"gauze_dwell_s": 0.3}
+_CORE_SUBSTEP_ENTITIES = ("fixture", "jar", "lid", "lamp", "stand")
 _EYE3 = np.eye(3, dtype=np.float64)
 _COIL_SIGNS = np.array(
     [[sx, sy, sz] for sx in (-1.0, 1.0) for sy in (-1.0, 1.0) for sz in (-1.0, 1.0)],
@@ -111,7 +112,21 @@ class StandaloneIronOxygenTask(IronOxygenTask):
         self._pending_substeps = 0
         self._substep_stopped = False
         self._grasp_recorded = False
+        self._slider_axes = {}
         super()._reset_process()
+        templates = self.spark_display.templates if self.spark_display is not None else ()
+        defs = {e.entity_id: e for e in self.definitions}
+        self._substep_entities = tuple(
+            dict.fromkeys((*_CORE_SUBSTEP_ENTITIES, *(e for e, *_ in templates)))
+        )
+        self._substep_joints = tuple(
+            (e, "displacement_m")
+            for e in dict.fromkeys(
+                e
+                for e, fixed, *_ in templates
+                if fixed and getattr(defs.get(e), "kind", None) == "slider"
+            )
+        )
         rules = self.config.get("handling_rules", _DEFAULT_HANDLING)
         self.handling = (
             IronHandlingGuard(
@@ -143,6 +158,17 @@ class StandaloneIronOxygenTask(IronOxygenTask):
     def reset(self, context, rng):
         super().reset(context, rng)
 
+    def _read_substep_state(self, scene, dt, sim_time_s):
+        kwargs = {"joints": self._substep_joints} if self._substep_joints else {}
+        state = scene.read_substep_state(self._substep_entities, dt, sim_time_s, **kwargs)
+        for entity_id, _ in self._substep_joints:
+            if entity_id in self._slider_axes and "axis" not in state["entities"][entity_id]:
+                state["entities"][entity_id] = {
+                    **state["entities"][entity_id],
+                    "axis": self._slider_axes[entity_id],
+                }
+        return state
+
     def step_substep_events(self, scene, dt, sim_time_s):
         from ruabench.task.shared.substep_guards import check_substep_min_z
 
@@ -153,7 +179,7 @@ class StandaloneIronOxygenTask(IronOxygenTask):
                 self._substep_lost = check_substep_min_z(scene, ("fixture",), 0.65, dt) is not None
             return
         self._pending_substeps -= 1
-        state = scene.read_substep_state(("fixture", "jar", "lid", "lamp", "stand"), dt, sim_time_s)
+        state = self._read_substep_state(scene, dt, sim_time_s)
         fixture = state["entities"]["fixture"]
         # Object substep snapshots include measured forces and grasped, but
         # omit the source label present on a full scene snapshot.
@@ -272,9 +298,7 @@ class StandaloneIronOxygenTask(IronOxygenTask):
                 stand_pose = read_static_or_dyn("stand", scene.get("stand"), dt, ox, oy, oz)
                 raw_state = None
             else:
-                state = scene.read_substep_state(
-                    ("fixture", "jar", "lid", "lamp", "stand"), dt, now
-                )
+                state = self._read_substep_state(scene, dt, now)
                 entities = state["entities"]
                 fixture = entities["fixture"]
                 contact = fixture.get("contact_force_n")
@@ -544,6 +568,9 @@ class StandaloneIronOxygenTask(IronOxygenTask):
         return commands
 
     def update(self, state, dt):
+        for entity_id, _ in self._substep_joints:
+            if "axis" in state["entities"][entity_id]:
+                self._slider_axes[entity_id] = state["entities"][entity_id]["axis"]
         count = max(1, int(getattr(self, "_ruabench_decimated_substeps", 1)))
         self._pending_substeps = count - 1
         self._substep_stopped = False

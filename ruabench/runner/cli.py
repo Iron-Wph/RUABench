@@ -175,11 +175,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 2
 
 
-def __getattr__(name: str):
-    if name in {"TASK_IDS", "public_task_id", "tasks"}:
-        return getattr(get_task_registry(), name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
 if __name__ == "__main__":
     raise SystemExit(main())

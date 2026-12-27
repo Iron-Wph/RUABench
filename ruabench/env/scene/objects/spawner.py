@@ -8,7 +8,7 @@ from ruabench.env.scene.assets import (
     AssetResolver,
     apply_initial_subtree_poses,
     apply_instance_physics,
-    bind_reference,
+    collider_policy_for_mode,
     describe,
     tighten_default_contact_offsets,
 )
@@ -25,11 +25,15 @@ class ObjectFactory:
         support_paths=None,
         support_aliases=None,
         resolver=None,
+        collider_policy=None,
         robot_contact_paths=(),
     ):
         self.sim = sim
         self.contact_paths = tuple(contact_paths)
         self.resolver = resolver or AssetResolver()
+        self.collider_policy = (
+            collider_policy_for_mode("offline") if collider_policy is None else collider_policy
+        )
         self.support_paths = support_paths or {}
         self.support_aliases = support_aliases or {}
         self.robot_contact_paths = tuple(robot_contact_paths)
@@ -180,8 +184,13 @@ class ObjectFactory:
 
                 transform(self.sim.stage.GetPrimAtPath(path), position, quaternion=orientation)
             else:
-                bind_reference(
-                    self.sim.stage, path, source, position=position, orientation=orientation
+                self.collider_policy.load_entity(
+                    self.sim.stage,
+                    path,
+                    source,
+                    spec.parameters,
+                    position=position,
+                    orientation=orientation,
                 )
         if spec.role == "static" and spec.parameters.get("contact_target", False):
             # Named contact filters resolve rigid actors, not an Xform grouping
@@ -202,7 +211,13 @@ class ObjectFactory:
                     if prim.HasAPI(UsdPhysics.RigidBodyAPI):
                         UsdPhysics.RigidBodyAPI(prim).CreateRigidBodyEnabledAttr().Set(False)
         apply_initial_subtree_poses(self.sim.stage, path, spec.parameters)
-        apply_instance_physics(self.sim.stage, path, spec.parameters, dynamic=dynamic)
+        apply_instance_physics(
+            self.sim.stage,
+            path,
+            spec.parameters,
+            dynamic=dynamic,
+            collider_policy=self.collider_policy,
+        )
         if asset.kind == "mounted_tool":
             from ruabench.env.scene.objects.mechanisms import MountedTool
 

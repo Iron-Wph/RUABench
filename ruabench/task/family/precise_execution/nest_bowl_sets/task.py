@@ -31,8 +31,6 @@ class BowlSetsTask(BaseTask):
             "bowl_x_m",
             "tray_x_m",
             "bowl_yaw_rad",
-            "pickup_ready_y_m",
-            "tray_ready_y_m",
             "tray_interior_outline_xy_m",
         }
     )
@@ -148,7 +146,12 @@ class BowlSetsTask(BaseTask):
             )
 
         entities, record = sample_background_clutter(
-            scene.entities, spec, self.episode_seed, self.task_id, accept=mixed_queue
+            scene.entities,
+            spec,
+            self.episode_seed,
+            self.task_id,
+            accept=mixed_queue,
+            realtime_colliders=self.uses_realtime_colliders,
         )
         self.sampled["background_clutter"] = record
         return replace(scene, entities=entities, sampled=dict(self.sampled))

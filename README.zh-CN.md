@@ -46,6 +46,13 @@
 
 <!-- NEWS:START（由 docs/render_news.py 自动生成：修改脚本中的 NEWS_ITEMS 后运行 `python docs/render_news.py`，即可同步重新生成中英文明/暗两套 SVG 并更新两份 README） -->
 <div align="center">
+  <a href="scripts/skydive/README.zh-CN.md">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme_assets/news/zh_cua_console_dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="docs/readme_assets/news/zh_cua_console_light.svg">
+      <img src="docs/readme_assets/news/zh_cua_console_light.svg" width="100%" alt="[2026/12] 提供面向 Skydive 等计算机使用智能体（CUA）的交互式仿真操控台。">
+    </picture>
+  </a><br>
   <a href="https://arxiv.org/abs/2612.25287">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/readme_assets/news/zh_1_dark.svg">
@@ -132,6 +139,8 @@
 
 ## 📦 安装与快速上手
 
+> 请按[榜单提交](https://ruabench.github.io/docs/zh/submission.html)清单准备自测结果和复现步骤，然后[申请官方评测](https://ruabench.github.io/eval/)。
+
 **1. 克隆仓库并安装仿真运行时：**
 
 ```bash
@@ -191,7 +200,8 @@ python -m infra.replay panda_gripper/pi05
 | 章节 | 说明 |
 | :--- | :--- |
 | **[使用指南](https://ruabench.github.io/docs/zh/usage.html)** | 涵盖 [安装与下载](https://ruabench.github.io/docs/zh/installation.html)、[策略接入](https://ruabench.github.io/docs/zh/policy-integration.html)、[配置说明](https://ruabench.github.io/docs/zh/configuration.html) 与 [快速评测](https://ruabench.github.io/docs/zh/evaluation-protocol.html#quick-evaluation)。 |
-| **[评测](https://ruabench.github.io/docs/zh/evaluation-protocol.html)** | 说明 [评测协议与计时](https://ruabench.github.io/docs/zh/evaluation-protocol.html#evaluation-protocol-match-the-trial-conditions)、[评分指标（SR、Score、AT-Score）](https://ruabench.github.io/docs/zh/evaluation-protocol.html#evaluation-protocol-read-the-scores)、[回合有效性](https://ruabench.github.io/docs/zh/evaluation-protocol.html#evaluation-protocol-interpret-invalid-trials) 与 [套件评测及榜单提交](https://ruabench.github.io/docs/zh/submission.html)。 |
+| **[仿真操控台与 Skydive 评测](scripts/skydive/README.zh-CN.md)** | 通过 SSH 操控机械臂、夹爪和灵巧手，生成实验计划并导出原生评测结果。 |
+| **[评测](https://ruabench.github.io/docs/zh/evaluation-protocol.html)** | 说明 [评测协议与计时](https://ruabench.github.io/docs/zh/evaluation-protocol.html#evaluation-protocol-match-the-trial-conditions)、[评分指标（SR、Score、AT-Score）](https://ruabench.github.io/docs/zh/evaluation-protocol.html#evaluation-protocol-read-the-scores)、[回合有效性](https://ruabench.github.io/docs/zh/evaluation-protocol.html#evaluation-protocol-interpret-invalid-trials) 与 [榜单提交](https://ruabench.github.io/docs/zh/submission.html)。 |
 | **[仿真任务](https://ruabench.github.io/docs/zh/simulation.html)** | 介绍 [本体与任务划分](https://ruabench.github.io/docs/zh/embodiments.html)、[时间模式](https://ruabench.github.io/docs/zh/evaluation-protocol.html#evaluation-protocol-match-the-trial-conditions)、[域随机化](https://ruabench.github.io/docs/zh/domain-randomization.html)、[并行环境](https://ruabench.github.io/docs/zh/parallel-environments.html)，以及全部 65 项任务（73 项配置）的评分细则。 |
 | **[常见问题](https://ruabench.github.io/docs/zh/common-issues.html)** | 排查 [安装问题](https://ruabench.github.io/docs/zh/installation-issues.html) 与 [评测问题](https://ruabench.github.io/docs/zh/evaluation-issues.html)（含无界面 GPU 渲染与资产加载排错）。 |
 

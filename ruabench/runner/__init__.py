@@ -22,7 +22,6 @@ from ruabench.env.session import (
 )
 
 if TYPE_CHECKING:
-    from ruabench.env.world import IsaacWorld as IsaacWorld
     from ruabench.runner import config as config
     from ruabench.runner.cli import run_main as main
     from ruabench.runner.cli import run_main as run_main
@@ -51,7 +50,6 @@ __all__ = [
     "CONFIG_GROUPS",
     "EpisodeConfig",
     "GROUP_DEFAULT_FILES",
-    "IsaacWorld",
     "PATH_FIELDS",
     "RUABenchEnvironment",
     "RemoteEnvironmentClient",
@@ -100,7 +98,6 @@ _CONFIG_EXPORTS = frozenset(
         "validate_vla_mode",
     }
 )
-_CONFIG_COMPAT_ATTRS = frozenset({"_check_inputs", "_resolve_episode"})
 
 
 def _create_default_environment(**options):
@@ -114,10 +111,6 @@ register_environment_factory(_create_default_environment)
 
 
 def __getattr__(name: str):
-    if name == "IsaacWorld":
-        from ruabench.env.world import IsaacWorld
-
-        return IsaacWorld
     if name in {"main", "run_main"}:
         from ruabench.runner import cli
 
@@ -126,7 +119,7 @@ def __getattr__(name: str):
         from ruabench.runner import environment
 
         return getattr(environment, name)
-    if name == "config" or name in _CONFIG_EXPORTS or name in _CONFIG_COMPAT_ATTRS:
+    if name == "config" or name in _CONFIG_EXPORTS:
         config_module = import_module(".config", __name__)
         return config_module if name == "config" else getattr(config_module, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

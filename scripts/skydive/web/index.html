@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="{{language}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RUABench</title>
+<link rel="stylesheet" href="/style.css">{{scripts}}</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" class="sprite"><defs><symbol viewBox="0 0 24 24" id="i-activity">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M3 12h4l3 8l4 -16l3 8h4" />
+</symbol><symbol viewBox="0 0 24 24" id="i-adjustments-horizontal">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+  <path d="M4 6l8 0" />
+  <path d="M16 6l4 0" />
+  <path d="M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+  <path d="M4 12l2 0" />
+  <path d="M10 12l10 0" />
+  <path d="M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+  <path d="M4 18l11 0" />
+  <path d="M19 18l1 0" />
+</symbol><symbol viewBox="0 0 24 24" id="i-alert-triangle">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M12 9v4" />
+  <path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0" />
+  <path d="M12 16h.01" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrow-back-up">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M9 14l-4 -4l4 -4" />
+  <path d="M5 10h11a4 4 0 1 1 0 8h-1" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrow-down">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M12 5l0 14" />
+  <path d="M18 13l-6 6" />
+  <path d="M6 13l6 6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrow-left">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M5 12l14 0" />
+  <path d="M5 12l6 6" />
+  <path d="M5 12l6 -6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrow-right">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M5 12l14 0" />
+  <path d="M13 18l6 -6" />
+  <path d="M13 6l6 6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrow-up">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M12 5l0 14" />
+  <path d="M18 11l-6 -6" />
+  <path d="M6 11l6 -6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrow-up-right">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M17 7l-10 10" />
+  <path d="M8 7l9 0l0 9" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrows-horizontal">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M7 8l-4 4l4 4" />
+  <path d="M17 8l4 4l-4 4" />
+  <path d="M3 12l18 0" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrows-maximize">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M16 4l4 0l0 4" />
+  <path d="M14 10l6 -6" />
+  <path d="M8 20l-4 0l0 -4" />
+  <path d="M4 20l6 -6" />
+  <path d="M16 20l4 0l0 -4" />
+  <path d="M14 14l6 6" />
+  <path d="M8 4l-4 0l0 4" />
+  <path d="M4 4l6 6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-arrows-minimize">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M5 9l4 0l0 -4" />
+  <path d="M3 3l6 6" />
+  <path d="M5 15l4 0l0 4" />
+  <path d="M3 21l6 -6" />
+  <path d="M19 9l-4 0l0 -4" />
+  <path d="M15 9l6 -6" />
+  <path d="M19 15l-4 0l0 4" />
+  <path d="M15 15l6 6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-book-2">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M19 4v16h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12" />
+  <path d="M19 16h-12a2 2 0 0 0 -2 2" />
+  <path d="M9 8h6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-check">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M5 12l5 5l10 -10" />
+</symbol><symbol viewBox="0 0 24 24" id="i-chevron-down">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M6 9l6 6l6 -6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-chevron-right">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M9 6l6 6l-6 6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-clock">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" />
+  <path d="M12 7v5l3 3" />
+</symbol><symbol viewBox="0 0 24 24" id="i-code">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M7 8l-4 4l4 4" />
+  <path d="M17 8l4 4l-4 4" />
+  <path d="M14 4l-4 16" />
+</symbol><symbol viewBox="0 0 24 24" id="i-copy">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" />
+  <path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" />
+</symbol><symbol viewBox="0 0 24 24" id="i-cpu">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M5 6a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -12" />
+  <path d="M9 9h6v6h-6l0 -6" />
+  <path d="M3 10h2" />
+  <path d="M3 14h2" />
+  <path d="M10 3v2" />
+  <path d="M14 3v2" />
+  <path d="M21 10h-2" />
+  <path d="M21 14h-2" />
+  <path d="M14 21v-2" />
+  <path d="M10 21v-2" />
+</symbol><symbol viewBox="0 0 24 24" id="i-crosshair">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M4 8v-2a2 2 0 0 1 2 -2h2" />
+  <path d="M4 16v2a2 2 0 0 0 2 2h2" />
+  <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+  <path d="M16 20h2a2 2 0 0 0 2 -2v-2" />
+  <path d="M9 12l6 0" />
+  <path d="M12 9l0 6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-cube">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M21 16.008v-8.018a1.98 1.98 0 0 0 -1 -1.717l-7 -4.008a2.016 2.016 0 0 0 -2 0l-7 4.008c-.619 .355 -1 1.01 -1 1.718v8.018c0 .709 .381 1.363 1 1.717l7 4.008a2.016 2.016 0 0 0 2 0l7 -4.008c.619 -.355 1 -1.01 1 -1.718" />
+  <path d="M12 22v-10" />
+  <path d="M12 12l8.73 -5.04" />
+  <path d="M3.27 6.96l8.73 5.04" />
+</symbol><symbol viewBox="0 0 24 24" id="i-device-gamepad-2">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M12 5h3.5a5 5 0 0 1 0 10h-5.5l-4.015 4.227a2.3 2.3 0 0 1 -3.923 -2.035l1.634 -8.173a5 5 0 0 1 4.904 -4.019h3.4" />
+  <path d="M14 15l4.07 4.284a2.3 2.3 0 0 0 3.925 -2.023l-1.6 -8.232" />
+  <path d="M8 9v2" />
+  <path d="M7 10h2" />
+  <path d="M14 10h2" />
+</symbol><symbol viewBox="0 0 24 24" id="i-download">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
+  <path d="M7 11l5 5l5 -5" />
+  <path d="M12 4l0 12" />
+</symbol><symbol viewBox="0 0 24 24" id="i-flag">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M5 5a5 5 0 0 1 7 0a5 5 0 0 0 7 0v9a5 5 0 0 1 -7 0a5 5 0 0 0 -7 0v-9" />
+  <path d="M5 21v-7" />
+</symbol><symbol viewBox="0 0 24 24" id="i-focus-2">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M11.5 12a.5 .5 0 1 0 1 0a.5 .5 0 1 0 -1 0" fill="currentColor" />
+  <path d="M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />
+  <path d="M12 3l0 2" />
+  <path d="M3 12l2 0" />
+  <path d="M12 19l0 2" />
+  <path d="M19 12l2 0" />
+</symbol><symbol viewBox="0 0 24 24" id="i-history">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M12 8l0 4l2 2" />
+  <path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" />
+</symbol><symbol viewBox="0 0 24 24" id="i-home">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M5 12l-2 0l9 -9l9 9l-2 0" />
+  <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7" />
+  <path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6" />
+</symbol><symbol viewBox="0 0 24 24" id="i-info-circle">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" />
+  <path d="M12 9h.01" />
+  <path d="M11 12h1v4h1" />
+</symbol><symbol viewBox="0 0 24 24" id="i-list-check">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M3.5 5.5l1.5 1.5l2.5 -2.5" />
+  <path d="M3.5 11.5l1.5 1.5l2.5 -2.5" />
+  <path d="M3.5 17.5l1.5 1.5l2.5 -2.5" />
+  <path d="M11 6l9 0" />
+  <path d="M11 12l9 0" />
+  <path d="M11 18l9 0" />
+</symbol><symbol viewBox="0 0 24 24" id="i-minus">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M5 12l14 0" />
+</symbol><symbol viewBox="0 0 24 24" id="i-player-play">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M7 4v16l13 -8l-13 -8" />
+</symbol><symbol viewBox="0 0 24 24" id="i-player-track-next">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M3 5v14l8 -7l-8 -7" />
+  <path d="M14 5v14l8 -7l-8 -7" />
+</symbol><symbol viewBox="0 0 24 24" id="i-plus">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M12 5l0 14" />
+  <path d="M5 12l14 0" />
+</symbol><symbol viewBox="0 0 24 24" id="i-power">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M7 6a7.75 7.75 0 1 0 10 0" />
+  <path d="M12 4l0 8" />
+</symbol><symbol viewBox="0 0 24 24" id="i-refresh">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" />
+  <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" />
+</symbol><symbol viewBox="0 0 24 24" id="i-rotate">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M19.95 11a8 8 0 1 0 -.5 4m.5 5v-5h-5" />
+</symbol><symbol viewBox="0 0 24 24" id="i-rotate-clockwise">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M4.05 11a8 8 0 1 1 .5 4m-.5 5v-5h5" />
+</symbol><symbol viewBox="0 0 24 24" id="i-send">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M10 14l11 -11" />
+  <path d="M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5" />
+</symbol><symbol viewBox="0 0 24 24" id="i-terminal-2">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M8 9l3 3l-3 3" />
+  <path d="M13 15l3 0" />
+  <path d="M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2l0 -12" />
+</symbol><symbol viewBox="0 0 24 24" id="i-video">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M15 10l4.553 -2.276a1 1 0 0 1 1.447 .894v6.764a1 1 0 0 1 -1.447 .894l-4.553 -2.276v-4" />
+  <path d="M3 8a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -8" />
+</symbol><symbol viewBox="0 0 24 24" id="i-x">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+  <path d="M18 6l-12 12" />
+  <path d="M6 6l12 12" />
+</symbol></defs></svg>
+<header><div class="bar">
+  <div class="brand"><span class="mark"><i data-i="cube"></i></span>RUABench</div>
+  <span class="topline">{{simulationConsole}}</span>
+  <span class="stretch"></span>
+  <span id="link" class="badge"><span class="dot"></span><span id="linkLabel">{{connecting}}</span></span>
+  <select id="armSelect" aria-label="{{activeArm}}" class="controllable" hidden></select>
+  <button id="details"><i data-i="cpu"></i><span id="robot">{{waitingForConnection}}</span><span class="sep">/</span><span id="episode">{{newSession}}</span></button>
+  <button id="setup" title="{{session}}" aria-label="{{session}}"><i data-i="adjustments-horizontal"></i><span id="mode">{{offline}}</span><i data-i="chevron-down"></i></button>
+  <button id="language" title="{{changeLanguage}}" aria-label="{{changeLanguage}}">{{alternate}}</button>
+  <button id="reset"><i data-i="refresh"></i>{{reset}}</button>
+</div></header>
+<main>
+  <section class="taskline"><span class="taskid">{{task}}</span><h1>{{chooseTask}}</h1>
+    <button class="quiet" id="taskhelp" aria-label="{{taskDetails}}"><i data-i="info-circle"></i>{{taskDetails}}</button>
+    <span id="phase"></span><span class="stretch"></span><strong id="remaining" hidden></strong><span class="time"><i data-i="clock"></i>{{simTime}}<strong id="sim">0.00</strong><span id="budget">s</span></span>
+    <button id="finish" class="small controllable"><i data-i="flag"></i>{{finish}}</button>
+  </section>
+  <div id="notice" role="status" hidden></div>
+  <div class="workspace">
+    <div class="left">
+      <section class="panel monitor">
+        <div class="cameras">
+          <article><div class="strip"><h2><i data-i="video"></i>{{globalCamera}}</h2><span id="externalStamp" class="stamp">{{waitingForFrames}}</span><button class="quiet expand" data-camera="external" aria-label="{{expandGlobalCamera}}"><i data-i="arrows-maximize"></i></button></div>
+            <div class="viewport"><span class="placeholder">EXTERNAL</span><canvas id="external" width="640" height="480" role="img" aria-label="{{globalPickHint}}" hidden></canvas></div></article>
+          <article><div class="strip"><h2><i data-i="focus-2"></i>{{wristCamera}}</h2><span id="wristStamp" class="stamp">{{waitingForFrames}}</span><button class="quiet expand" data-camera="wrist" aria-label="{{expandWristCamera}}"><i data-i="arrows-maximize"></i></button></div>
+            <div class="viewport"><span class="placeholder">WRIST</span><canvas id="wrist" width="640" height="480" role="img" aria-label="{{wristPickHint}}" hidden></canvas></div></article>
+        </div>
+        <div class="probe"><i data-i="crosshair"></i><span id="probeLabel">{{pickHelp}}</span><span class="stretch"></span><button class="quiet" id="refresh"><i data-i="refresh"></i>{{refresh}}</button></div>
+        <div class="telemetry">
+          <div><span>{{position}}<small>{{baseMm}}</small></span><strong id="position">X —　Y —　Z —</strong></div>
+          <div><span>{{orientation}}<small>{{fixedXyz}}</small></span><strong id="orientation">R —　P —　Y —</strong></div>
+          <div><span><span id="efflabel">{{toolState}}</span></span><strong id="gap">—</strong></div>
+          <button class="quiet" id="readPose" aria-label="{{readCurrentState}}" title="{{readCurrentState}}"><i data-i="activity"></i></button>
+        </div>
+      </section>
+      <section class="panel controls">
+        <div class="row ctrlhead"><h2><i data-i="device-gamepad-2"></i>{{toolControls}}</h2><span id="inputStatus">{{baseHint}}</span>
+          <svg class="axes" viewBox="0 0 128 32" role="img" aria-label="{{baseAxes}}">
+            <g color="#167356"><path d="M64 28L36 18l3 4m-3-4 5-1"/><text x="3" y="20">{{yLeft}}</text></g>
+            <g color="#bb493c"><path d="M64 28L92 18l-3 4m3-4-5-1"/><text x="98" y="20">{{xFwd}}</text></g>
+            <g color="#345fc5"><path d="M64 28V4l-3 4m3-4 3 4"/><text x="71" y="11">{{zUp}}</text></g>
+          </svg>
+          <span class="stretch"></span><button id="wait" class="quiet controllable" hidden title="{{stepHelp}}"><i data-i="player-track-next"></i>{{stepHalf}}</button><button id="keyMode" aria-pressed="false">{{keysOffK}}</button><button id="keyHelp" title="{{showShortcuts}}">{{shortcuts}}</button><button class="quiet controllable" id="home"><i data-i="home"></i>{{home}}</button></div>
+        <div id="keyStrip" hidden><span id="keyTips"></span><strong id="keyLast" role="status"></strong></div>
+        <div id="dual" hidden>
+          <div class="syncRow">
+            <h3>{{bothArms}}</h3>
+            <div id="armActions"></div>
+            <button id="dualSend" class="primary" disabled>{{runTogether}}</button>
+          </div>
+          <div class="syncNote"><span id="dualHint"></span><span id="peerNotice" hidden>{{peerWarning}}</span></div>
+        </div>
+        <div class="padgrid">
+          <div class="move"><div class="subrow"><h3>{{move}}</h3><div id="mm" class="seg" aria-label="{{translationStep}}"></div></div><div id="translations" class="pairs"></div></div>
+          <div class="rotate"><div class="subrow"><h3>{{rotate}}</h3><div id="deg" class="seg" aria-label="{{rotationStep}}"></div></div><div id="rotations" class="pairs"></div></div>
+          <div class="dexonly postures"><div class="subrow"><h3>{{handPose}}</h3><small id="handSize"></small></div>
+      <div id="poses"></div></div>
+      <div class="dexonly palmtools"><div class="subrow"><h3>{{palmAxis}}</h3><small id="palmStep"></small></div>
+      <div class="handpair"><button class="controllable" id="extendPalm">{{extend}}</button><button class="controllable" id="pullPalm">{{retract}}</button></div>
+      <div class="handpair"><button id="copyhand">{{useHandPose}}</button><button id="armgroup">{{armJoints}}</button></div>
+      <button id="baseMode">{{hideBaseRotation}}</button></div>
+      <div class="grip" hidden><div class="subrow"><h3>{{gripper}}</h3><span id="gripRange">—</span></div>
+            <div class="gripbuttons"><button id="open" class="controllable"><i data-i="arrows-horizontal"></i>{{open}}</button><button id="close" class="controllable"><i data-i="arrows-minimize"></i>{{close}}</button></div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="right">
+      <section class="panel dexonly approachPanel">
+        <div class="row"><h2><i data-i="crosshair"></i>{{approachPoint}}</h2><span class="stretch"></span><small id="refDist">{{clickAViewToPick}}</small></div>
+        <div id="pinchTools" hidden>
+          <div class="row"><b>{{pinchControls}}</b><small id="pairDist"></small></div>
+          <div id="pairBtns"></div>
+          <div id="turnBtns"><select id="turnStep" aria-label="{{wristAngle}}"><option>5°</option><option selected>15°</option><option>30°</option></select></div>
+        </div>
+        <div class="refOptions"><select id="ref" aria-label="{{referencePoint}}"></select>
+        <select id="gapSize" aria-label="{{clearance}}"><option value="30">{{gap30Mm}}</option><option value="10">{{gap10Mm}}</option><option value="0">{{gap0Mm}}</option></select>
+        <select id="stride" aria-label="{{stepLimit}}"><option value="60">{{step60}}</option><option value="20">{{step20}}</option><option value="100">{{step100}}</option></select></div>
+        <div id="pickInfo">{{approachHint}}</div>
+        <button id="approach" class="primary">{{approachOneStep}}</button>
+      </section>
+      <section class="panel handpanel" hidden>
+        <div id="handTelemetry">
+        <div class="row"><h2 id="handTitle">{{dexterousHand}}</h2><span class="stretch"></span><small id="tipLabel">{{padXyzMm}}</small><small id="touchLabel">{{forceN}}</small></div>
+        <div class="handlayout"><div id="handMap"><svg viewBox="0 0 110 145" aria-label="{{fingerFlexionDiagram}}" role="img"><path d="M28 73Q27 66 33 66L92 66Q100 66 99 80L96 111L82 132H46L26 108Z" fill="#daebe9" stroke="#85aaa5" stroke-width="2"/><g id="bones"></g></svg><small id="curlLabel">{{flexion}}</small></div><div id="fingers"></div></div>
+        <div class="handmid"><b>{{palm}}</b><code id="palm">—</code></div>
+        <div class="handmid"><b>{{pinchCenter}}</b><code id="pinch">—</code></div>
+        </div>
+        <div class="jointhead"><strong>{{jointControl}}</strong><select id="group" aria-label="{{jointGroup}}"></select><select id="step" aria-label="{{jointStep}}"><option>1°</option><option selected>3°</option><option>5°</option></select></div>
+        <div id="joints"></div>
+      </section>
+      <section class="panel samples"><div class="row"><h2>{{pickedPointsXyzMm}}</h2><span class="stretch"></span><small>{{sampleTime}}</small></div><div id="samples"></div></section>
+      <section class="panel library">
+        <div class="row"><h2><i data-i="terminal-2"></i>{{commands}}</h2><span class="stretch"></span><span>{{clickForExample}}</span><button id="manual" class="quiet"><i data-i="book-2"></i>{{help}}</button></div>
+        <div id="commands"></div>
+      </section>
+      <section class="panel composer">
+        <div class="row"><h2><i data-i="code"></i>{{quickMove}}</h2><span class="stretch"></span><span class="mono">JSON</span>
+          <button class="quiet" id="pastePose" title="{{usePoseHelp}}">{{usePose}}</button>
+          <button class="quiet" id="format" title="{{compactJson}}">{{format}}</button></div>
+        <div class="shortHelp">{{poseHint}}</div><textarea id="editor" aria-label="{{sixPoseValuesOrAJson}}" placeholder="X Y Z R P Y" autocapitalize="off" autocomplete="off" spellcheck="false" rows="3"></textarea>
+        <div class="row actionbar"><span id="editorHint" role="status">{{sendHint}}</span><span class="stretch"></span>
+          <button id="send" class="primary controllable"><i data-i="send"></i>{{send}}</button></div>
+      </section>
+      <section class="panel receipts">
+        <div class="row"><h2><i data-i="list-check"></i>{{actionReceipt}}</h2><span class="stretch"></span><button class="quiet" id="log"><i data-i="history"></i>{{history}}</button></div>
+        <div id="latest" role="status"></div>
+      </section>
+    </div>
+  </div>
+  <footer><span id="sessionNote">{{sessionTitle}}</span><span class="stretch"></span><span id="waypoints"></span><span>{{simulationOnly}}</span></footer>
+</main>
+<dialog id="modal"><div class="row"><h2 id="dialogTitle"></h2><span class="stretch"></span><button id="dismiss" class="quiet" aria-label="{{closeDialog}}"><i data-i="x"></i></button></div><div id="contents"></div></dialog>
+</body></html>

@@ -1,7 +1,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from functools import cached_property
-from math import cos, dist, exp, expm1, hypot, isclose, isfinite, pi, radians, sin, sqrt
+from math import cos, exp, expm1, hypot, isclose, isfinite, pi, radians, sin, sqrt
 from random import Random
 from types import SimpleNamespace
 
@@ -10,18 +10,15 @@ from omegaconf import OmegaConf, read_write
 
 from ruabench.core.language import instruction_template
 from ruabench.core.layout import Region2D
-from ruabench.env.scene.scene_types import RaySpec, VisualCommand, configured_entities
-from ruabench.task.base import BaseTask as BaseTask
-from ruabench.task.base import TaskResult as TaskResult
-from ruabench.task.base import TaskStatus as TaskStatus
+from ruabench.env.scene.scene_types import RaySpec
+from ruabench.task.base import TaskResult, TaskStatus
 from ruabench.task.family.reactive_control.stop_leak.layout import sample_faucet_layout
 from ruabench.task.family.reactive_control.stop_leak.measurement import (
     advance_leak_substep,
     begin_leak_score_window,
     sample_leak_evidence,
 )
-from ruabench.task.shared.liquids import LiquidModel as LiquidModel
-from ruabench.task.shared.liquids import LiquidTask as LiquidTask
+from ruabench.task.shared.liquids import LiquidModel, LiquidTask
 from ruabench.task.shared.placement import (
     BOX_EDGES,
     box_slice_distance,
@@ -33,189 +30,14 @@ from ruabench.task.shared.placement import (
     placement_ready,
     vertical_slice,
 )
-from ruabench.task.shared.predicates import max_hand_contact_n
-from ruabench.task.shared.process import ProcessTask as ProcessTask
+from ruabench.task.shared.process import ProcessTask
 from ruabench.task.shared.scoring import score_subtasks
 
 __all__ = [
-    "DrainageTask",
     "FaucetLeakModel",
     "FaucetLeakTask",
-    "MultiParcelLeakTask",
     "Task",
-    "covered_area",
-    "faucet_opening",
 ]
-
-# Finite-volume drain emergency driven by actual obstruction geometry.
-
-
-def covered_area(polygon, half=0.02):
-    """Clip a projected blocker polygon to the square drain aperture."""
-    for axis, sign in ((0, 1), (0, -1), (1, 1), (1, -1)):
-        output = []
-        for a, b in zip(polygon, polygon[1:] + polygon[:1]):
-            da, db = half - sign * a[axis], half - sign * b[axis]
-            if da >= 0:
-                output.append(a)
-            if (da >= 0) != (db >= 0):
-                t = da / (da - db)
-                output.append([a[j] + t * (b[j] - a[j]) for j in (0, 1)])
-        polygon = output
-        if not polygon:
-            return 0.0
-    return (
-        abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(polygon, polygon[1:] + polygon[:1]))) / 2
-    )
-
-
-class DrainageTask(BaseTask):
-    _language_enabled = False
-    config_fields = frozenset(
-        {
-            "entities",
-            "required_dwell_s",
-            "timeout_s",
-            "pickup_jitter_m",
-            "initial_volume_ml",
-            "inflow_ml_s",
-            "drain_ml_s",
-        }
-    )
-
-    def __init__(self, config):
-        self.config = config
-        self.sample_episode(self.configured_seed)
-
-    def validate_config(self):
-        super().validate_config()
-        for key in ("initial_volume_ml", "inflow_ml_s", "drain_ml_s"):
-            if not isfinite(self.config[key]) or self.config[key] <= 0:
-                raise ValueError(f"{key} must be finite and positive")
-        if self.config.drain_ml_s <= self.config.inflow_ml_s:
-            raise ValueError("Drain capacity must exceed inflow")
-
-    def sample_episode(self, seed):
-        self.begin_episode(seed)
-        self.definitions = configured_entities(self.task_id, self.config.entities)
-        self.sampled = {"initial_volume_ml": self.config.initial_volume_ml}
-        self.clear()
-
-    def clear(self):
-        self.volume = float(self.config.initial_volume_ml)
-        self.incoming = self.drained = self.spill = 0.0
-        self.on = True
-        self.armed = {"button0": True, "button1": True}
-        self.coverage = 1.0
-        self.since = None
-        self.tick = -1
-
-    def build_scene(self, builder):
-        for e in self.definitions:
-            builder.add(e)
-
-    def reset(self, context, rng):
-        self.clear()
-        for e in self.definitions:
-            if e.role in {"movable", "mechanism"}:
-                context.set_initial_pose(e.entity_id, e.position)
-
-    def obstruction(self, state):
-        b, p = state["entities"]["blocker"], state["entities"]["pan"]
-        d = [b["position"][i] - p["position"][i] for i in range(3)]
-        if abs(d[2] - 0.01) > 0.012 or b["rotation"][2][2] < 0.9:
-            return 0.0
-        r = b["rotation"]
-        polygon = [
-            [d[i] + r[i][0] * x + r[i][1] * y for i in (0, 1)]
-            for x, y in ((-0.04, -0.04), (0.04, -0.04), (0.04, 0.04), (-0.04, 0.04))
-        ]
-        return min(1.0, covered_area(polygon) / 0.04**2)
-
-    def update(self, state, dt):
-        e = state["entities"]
-        for name, value in (("button0", True), ("button1", False)):
-            b = e[name]
-            q = b["displacement_m"]
-            f = b.get("contact_force_n") or {}
-            if q < 0.003:
-                self.armed[name] = True
-            if q > 0.006 and max_hand_contact_n(f) > 0.1 and self.armed[name]:
-                self.on = value
-                self.armed[name] = False
-        self.coverage = self.obstruction(state)
-        incoming = self.config.inflow_ml_s * dt if self.on else 0
-        height = self.volume * 1e-6 / (0.32 * 0.28)
-        drainage = min(
-            self.volume + incoming,
-            self.config.drain_ml_s * (1 - self.coverage) * sqrt(max(0, height) / 0.04) * dt,
-        )
-        self.incoming += incoming
-        self.drained += drainage
-        self.volume += incoming - drainage
-        capacity = 0.32 * 0.28 * 0.08 * 1e6
-        excess = max(0, self.volume - capacity)
-        self.spill += excess
-        self.volume -= excess
-        tick = int(state["sim_time_s"] * 10)
-        if tick == self.tick:
-            return ()
-        self.tick = tick
-        h = max(0.0001, self.volume * 1e-6 / (0.32 * 0.28))
-        return (
-            VisualCommand(
-                "pan", "water", scale=(1, 1, h / 0.002), translation=(0, 0, 0.01 + h / 2)
-            ),
-            VisualCommand("pipes", "inflow", opacity=0.8 if self.on else 0),
-        )
-
-    def discarded(self, state):
-        b, p = state["entities"]["blocker"], state["entities"]["waste"]
-        return (
-            dist(b["position"][:2], p["position"][:2]) < 0.025
-            and abs(b["position"][2] - p["floor_z"]) < 0.008
-            and b.get("support_contact_n", {}).get("waste", 0) > 0.01
-            and not b.get("grasped", False)
-        )
-
-    def evaluate(self, state):
-        if self.spill > 0.01:
-            return TaskResult(TaskStatus.FAILURE, "pan_overflow")
-        if state["entities"]["blocker"]["position"][2] < 0.65:
-            return TaskResult(TaskStatus.FAILURE, "debris_lost")
-        ready = (
-            self.on
-            and self.coverage < 0.05
-            and self.discarded(state)
-            and self.volume < 0.32 * 0.28 * 0.02 * 1e6
-            and dist(
-                state["robot"]["finger_mid_position"], state["entities"]["blocker"]["position"]
-            )
-            > 0.15
-        )
-        now = state["sim_time_s"]
-        self.since = (now if self.since is None else self.since) if ready else None
-        if self.since is not None and now - self.since >= self.config.required_dwell_s:
-            return TaskResult(TaskStatus.SUCCESS, "drain_restored_under_flow")
-        return TaskResult(TaskStatus.RUNNING)
-
-    def state_fields(self):
-        return {
-            "drainage": dict(
-                volume_ml=self.volume,
-                incoming_ml=self.incoming,
-                drained_ml=self.drained,
-                spill_ml=self.spill,
-                coverage=self.coverage,
-                on=self.on,
-                balance_error_ml=self.config.initial_volume_ml
-                + self.incoming
-                - self.drained
-                - self.spill
-                - self.volume,
-            )
-        }
-
 
 # Task-local continuous faucet adapter for the original two-parcel leak model.
 
@@ -476,8 +298,6 @@ class FaucetLeakTask(LiquidTask):
     task_id = "D-LEAK-02"
     subtask_points = {"parcel0_delivered_dry": 30, "parcel1_delivered_dry": 30, "valve_closed": 20}
     config_fields = LiquidTask.config_fields | {
-        "multi_parcel_leak",
-        "faucet_control",
         "valve_id",
         "valve_closed_rad",
         "valve_open_rad",
@@ -666,11 +486,6 @@ class FaucetLeakTask(LiquidTask):
         # Deliberately bypass LiquidTask's two-pushbutton requirement; validate the
         # replacement mechanism explicitly without changing any other liquid task.
         ProcessTask.validate_config(self)
-        if (
-            self.config.get("faucet_control") is not True
-            or self.config.multi_parcel_leak is not True
-        ):
-            raise ValueError("faucet adapter requires explicit multi-parcel opt-in")
         if (
             self.config.process_kind != "leak"
             or self.config.variant != 2
@@ -1097,60 +912,8 @@ class FaucetLeakTask(LiquidTask):
         return self._update_faucet(state, dt, sample=cached[2], prechecked_dry=prechecked_dry)
 
 
-class MultiParcelLeakTask(LiquidTask):
-    _language_enabled = False
-    """Opt-in restoration of the original two-parcel leakage task."""
-
-    task_id = "D-LEAK-02"
-    config_fields = LiquidTask.config_fields | {"multi_parcel_leak"}
-    instruction = (
-        "Protect both paper packages from the spreading water: move the brown carton"
-        " to the ivory pad and the pale flat parcel to the blue pad. Place the catch"
-        " cup under the leaking nozzle and press the red STOP button. The nearer"
-        " carton is at risk sooner; act promptly, and leave each package supported"
-        " on its own pad. Stopping the source does not remove water already on the"
-        " table or undo wet damage. You may stop the source earlier or use another"
-        " order, but both packages, source shutdown and the catch cup are required."
-    )
-
-    def validate_config(self):
-        super().validate_config()
-        if (
-            self.config.get("multi_parcel_leak") is not True
-            or self.config.process_kind != "leak"
-            or self.config.variant != 2
-            or len(self.config.work_ids) != 2
-            or len(set(self.config.work_ids)) != 2
-            or len(set(self.config.destination_ids)) != 2
-        ):
-            raise ValueError("multi-parcel leak requires two distinct parcels and destinations")
-        entities = {e["entity_id"]: e for e in self.config.entities}
-        if any(entities[n]["role"] != "movable" for n in self.config.work_ids):
-            raise ValueError("multi-parcel leak work objects must be movable")
-        if any(entities[n]["role"] != "static" for n in self.config.destination_ids):
-            raise ValueError("multi-parcel leak destinations must be static")
-        if self.config.catch_id in self.config.work_ids:
-            raise ValueError("the catch cup must be separate from the paper parcels")
-
-
-class Task(DrainageTask):
-    """Keep approved drainage configurations; route explicit leak candidates locally."""
-
-    task_id = "D-LEAK-02"
-    config_fields = DrainageTask.config_fields | {"multi_parcel_leak", "faucet_control"}
+class Task(FaucetLeakTask):
     instruction = instruction_template("D-LEAK-02")
 
     def __new__(cls, config):
-        faucet = config.get("faucet_control", False)
-        if not isinstance(faucet, (bool, np.bool_)):
-            raise ValueError("faucet_control must be a boolean")
-        if faucet:
-            return FaucetLeakTask(config)
-        flag = config.get("multi_parcel_leak", False)
-        if not isinstance(flag, (bool, np.bool_)):
-            raise ValueError("multi_parcel_leak must be a boolean")
-        if flag:
-            return MultiParcelLeakTask(config)
-        if config.get("process_kind") == "leak":
-            raise ValueError("restored multi-parcel configurations require multi_parcel_leak=true")
-        return super().__new__(cls)
+        return FaucetLeakTask(config)

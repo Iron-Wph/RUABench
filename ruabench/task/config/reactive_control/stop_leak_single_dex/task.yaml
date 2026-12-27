@@ -25,8 +25,6 @@ parameters:
   - 1.2
   station_id: station
   catchsite_id: catchsite
-  multi_parcel_leak: true
-  faucet_control: true
   valve_id: valve
   valve_closed_rad: -1.5707963267948966
   valve_open_rad: 0.0

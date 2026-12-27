@@ -68,6 +68,7 @@ assets:
   - name: charcoal
     asset: ../../../../assets/objects/laboratory/chemlab_globe_weighing_boat_3620/source_original_color_charcoal/parameters.yaml
 - name: chemlab_nest_12_reservoir_15ml
+  realtime_collider: true
   instrument_family: reservoir
   category: laboratory
   asset: ../../../../assets/objects/laboratory/chemlab_nest_12_reservoir_15ml/source_original/parameters.yaml

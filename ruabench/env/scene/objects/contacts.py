@@ -1170,3 +1170,4 @@ class ObjectContacts:
             obj.contact_index = index
             obj.contact_batch_size = len(objects)
             obj._contact_env_ids = obj.body_env_ids
+            obj._fast_contact_row_i = -1

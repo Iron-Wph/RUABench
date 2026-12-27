@@ -7,6 +7,8 @@ from math import cos, sin
 import numpy as np
 
 RECESS_MIN_PROJECTED_OVERLAP = 0.95
+# Half the opening sample spacing, with room for rounding.
+OPENING_SAMPLE_M = 0.000501
 
 
 def rotate(xy, yaw):
@@ -16,14 +18,19 @@ def rotate(xy, yaw):
 
 def inside(points, polygon, tolerance_m=0.0):
     """Vectorized even/odd test, used for the actual transformed mesh silhouette."""
-    result = np.zeros(len(points), dtype=bool)
-    x, y = points[:, 0], points[:, 1]
-    for a, b in zip(polygon, (*polygon[1:], polygon[0])):
-        if a[1] == b[1]:
-            continue
-        result ^= ((a[1] > y) != (b[1] > y)) & (
-            x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]
-        )
+    start = np.asarray(polygon, dtype=float)
+    end = np.roll(start, -1, axis=0)
+    # Pair each edge only with the points in its half-open Y range.
+    order = np.argsort(points[:, 1])
+    sorted_y = points[order, 1]
+    first = np.searchsorted(sorted_y, np.minimum(start[:, 1], end[:, 1]))
+    counts = np.searchsorted(sorted_y, np.maximum(start[:, 1], end[:, 1])) - first
+    offsets = np.cumsum(counts) - counts
+    selected = order[np.arange(counts.sum()) + np.repeat(first - offsets, counts)]
+    a, b = np.repeat(start, counts, axis=0), np.repeat(end, counts, axis=0)
+    x, y = points[selected, 0], points[selected, 1]
+    crossed = x < (b[:, 0] - a[:, 0]) * (y - a[:, 1]) / (b[:, 1] - a[:, 1]) + a[:, 0]
+    result = np.bincount(selected[crossed], minlength=len(points)) % 2 == 1
     if tolerance_m > 0 and not result.all():
         boundary = np.asarray(polygon, dtype=float)
         edge = np.roll(boundary, -1, axis=0) - boundary
@@ -191,16 +198,49 @@ class RecessGeometry:
         forward = indices[directed_edges[:, 0]] < indices[directed_edges[:, 1]]
         self._edge_directions = np.where(forward[order], 1, -1).astype(np.int8)
         self._area_edges = vertex_ids[sorted_keys[self.starts]]
+        # The first and last faces suffice on manifold edges. Handle every
+        # additional incident face on seams or non-manifold edges separately.
+        self._first_face = self.edge_faces[self.starts]
+        self._last_face = self.edge_faces[self.starts + self.counts - 1]
+        self._extra_edges = np.flatnonzero(self.counts > 2)
+        extra = self._extra_edges
+        lengths = self.counts[extra] - 2
+        self._extra_starts = np.cumsum(lengths) - lengths
+        middle = np.repeat(self.starts[extra] + 1 - self._extra_starts, lengths)
+        self._extra_faces = self.edge_faces[middle + np.arange(len(middle))]
+        self._edge_vertices = self.edges[self.starts]
+        self._first_dir = self._edge_directions[self.starts]
+        self._last_dir = self._edge_directions[self.starts + self.counts - 1].copy()
+        self._last_dir[self.counts == 1] = 0
+        self._extra_dir = self._edge_directions[middle + np.arange(len(middle))]
+        self._boundary_edge = self.counts == 1
         self._opening_edges = np.stack((opening, np.roll(opening, -1, axis=0)), axis=1)
         self._overlap_cache = None
         self._projection_cache = {}
-        from scipy.spatial import ConvexHull, QhullError
+        from scipy.spatial import ConvexHull, KDTree, QhullError
 
+        # Every opening point lies within half a millimetre of a sample.
+        walls = np.diff(self._opening_edges, axis=1)[:, 0]
+        counts = np.maximum(np.ceil(np.linalg.norm(walls, axis=1) / 0.001), 1).astype(int)
+        self._sample_walls = np.repeat(np.arange(len(walls)), counts)
+        steps = np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts, counts)
+        self._opening_samples = KDTree(
+            opening[self._sample_walls]
+            + walls[self._sample_walls] * ((steps + 0.5) / counts[self._sample_walls])[:, None]
+        )
         try:
             self.support = points[ConvexHull(points).vertices]
         except QhullError:
             self.support = points
         self.radius = float(np.linalg.norm(points, axis=1).max())
+        self._xy_extent = self.radius + float(np.max(np.abs(opening)))
+
+    def _disjoint(self, position, tolerance_m=0.0):
+        # A rigid rotation preserves the part radius. Beyond this bound neither
+        # a wall search nor scanline indices can add any overlap.
+        return max(abs(float(position[0])), abs(float(position[1]))) > (
+            self._xy_extent + max(tolerance_m, 1e-6)
+        )
 
     @staticmethod
     def _scan_crossings(edges, winding, pitch):
@@ -244,6 +284,8 @@ class RecessGeometry:
         rotation = np.asarray(item["rotation"]).T @ slot_rotation
         position = (np.asarray(item["position"]) - receiver["position"]) @ slot_rotation
         bottom = float((self.support @ rotation[:, 2]).min() + position[2])
+        if not np.isfinite((*rotation.flat, *position)).all() or self._disjoint(position):
+            return 0.0, bottom
         pose = (*rotation[:, :2].ravel(), *position[:2])
         quant_pose = (
             round(float(rotation[0, 0]), 4),
@@ -273,10 +315,14 @@ class RecessGeometry:
         # Welded interior edges cancel, and any positive winding counts once,
         # including where visible surfaces overlap in the projection.
         faces = np.sign(np.einsum("ij,j->i", self.normals, rotation[:, 2])).astype(np.int8)
-        winding = np.add.reduceat(
-            faces[self.edge_faces] * self._edge_directions, self.starts, dtype=np.int32
-        )
-        active = winding != 0
+        winding = faces[self._first_face] * self._first_dir
+        winding += faces[self._last_face] * self._last_dir
+        winding = winding.astype(np.int32)
+        if self._extra_edges.size:
+            winding[self._extra_edges] += np.add.reduceat(
+                faces[self._extra_faces] * self._extra_dir, self._extra_starts, dtype=np.int32
+            )
+        active = np.flatnonzero(winding)
         edges = self.points[self._area_edges[active]] @ rotation[:, :2] + position[:2]
         overlap = self._scan_overlap(edges, winding[active], 0.0001)
         if abs(overlap - RECESS_MIN_PROJECTED_OVERLAP) <= 0.002:
@@ -288,11 +334,82 @@ class RecessGeometry:
         a = self.opening
         d = np.roll(a, -1, axis=0) - a
         delta = points[:, None, :] - a[None, :, :]
-        u = np.clip((delta * d).sum(2) / (d * d).sum(1), 0, 1)
+        u = np.clip((delta * d).sum(2) / np.maximum((d * d).sum(1), 1e-20), 0, 1)
         return np.linalg.norm(delta - u[:, :, None] * d, axis=2)
 
     def _distance_torecess_opening(self, points):
         return self._opening_edge_distances(points).min(axis=1)
+
+    def _nearby_walls(self, points, radius):
+        """Pair points with every opening edge that has a sample within their radius."""
+        found = self._opening_samples.query_ball_point(points, radius)
+        rows = np.repeat(np.arange(len(points)), [len(hits) for hits in found])
+        return rows, self._opening_edges[self._sample_walls[np.concatenate(found).astype(int)]]
+
+    def _nearest_wall_distance(self, points, upper):
+        """Measure distances to the opening, given each point's nearest sample distance."""
+        distances = np.full(len(points), np.inf)
+        if len(points):
+            rows, walls = self._nearby_walls(points, upper + OPENING_SAMPLE_M)
+            a, d = walls[:, 0], walls[:, 1] - walls[:, 0]
+            delta = points[rows] - a
+            u = np.clip((delta * d).sum(1) / np.maximum((d * d).sum(1), 1e-20), 0, 1)
+            np.minimum.at(distances, rows, np.linalg.norm(delta - u[:, None] * d, axis=1))
+        return distances
+
+    def _outside_opening(self, points, tolerance_m):
+        """Find points beyond the tolerance, and the largest distance among them."""
+        outside = ~inside(points, self.opening)
+        if not outside.any():
+            return outside, 0.0
+        rows = np.flatnonzero(outside)
+        points = points[rows]
+        # A sample is at most OPENING_SAMPLE_M farther away than the opening itself.
+        upper = self._opening_samples.query(points)[0]
+        near = upper <= tolerance_m + OPENING_SAMPLE_M
+        outside[rows[near]] = self._nearest_wall_distance(points[near], upper[near]) > tolerance_m
+        far = upper >= upper.max() - OPENING_SAMPLE_M
+        return outside, float(self._nearest_wall_distance(points[far], upper[far]).max())
+
+    def _opening_separation(self, a, b):
+        """Return the least distance from edges to the opening, or None if any cross it."""
+        samples = self._opening_samples
+        middle, half = (a + b) * 0.5, np.linalg.norm(b - a, axis=1) * 0.5
+        # Midpoint-to-sample distance plus half length bounds the distance from
+        # either endpoint to that wall. Reuse one KDTree query for both bounds.
+        # An arbitrary subset also gives a safe upper bound. Search the rest
+        # only up to a distance which could contribute a closer wall or a crossing.
+        stride = max(1, len(middle) // 64)
+        if stride > 1:
+            upper = (samples.query(middle[::stride])[0] + half[::stride]).min()
+            nearest = samples.query(
+                middle, distance_upper_bound=upper + half.max() + OPENING_SAMPLE_M
+            )[0]
+        else:
+            nearest = samples.query(middle)[0]
+        separation = reach = float((nearest + half).min())
+        radius = reach + half + OPENING_SAMPLE_M
+        near = np.flatnonzero(nearest <= radius)
+        for at in range(0, len(near), 128):
+            block = near[at : at + 128]
+            rows, walls = self._nearby_walls(middle[block], radius[block])
+            aa, bb = a[block][rows], b[block][rows]
+            c, d = walls.transpose(1, 0, 2)
+            ab, cd = bb - aa, d - c
+            boxes = np.all(np.minimum(aa, bb) < np.maximum(c, d), axis=1) & np.all(
+                np.maximum(aa, bb) > np.minimum(c, d), axis=1
+            )
+            crossed = (_cross(ab, c - aa) * _cross(ab, d - aa) < -1e-18) & (
+                _cross(cd, aa - c) * _cross(cd, bb - c) < -1e-18
+            )
+            if (boxes & crossed).any():
+                return None
+            for point, origin, edge in ((aa, c, cd), (bb, c, cd), (c, aa, ab)):
+                delta = point - origin
+                u = np.clip((delta * edge).sum(1) / np.maximum((edge * edge).sum(1), 1e-30), 0, 1)
+                distance = np.linalg.norm(delta - u[:, None] * edge, axis=1)
+                separation = min(separation, float(distance.min(initial=np.inf)))
+        return separation
 
     def _signed_opening_distance(self, points):
         distance = self._distance_torecess_opening(points)
@@ -346,6 +463,13 @@ class RecessGeometry:
         tolerance_bucket = outline_tolerance_m > 0
         cached = self._projection_cache.get(tolerance_bucket)
         bottom = float((self.support @ rotation[:, 2]).min() + position[2])
+        # A diverged simulation pose cannot fit and must not enter the spatial query.
+        if not np.isfinite((*rotation.flat, *position)).all():
+            return False, bottom
+        # At large distances the wall search can lose its entire rounding
+        # allowance. Never cache such a distance as the next pose's clearance.
+        if self._disjoint(position, outline_tolerance_m):
+            return False, bottom
         if cached is not None and cached[0][0] == outline_tolerance_m:
             old_key, old_result, old_rotation, old_position, old_margin = cached
             if key == old_key:
@@ -355,55 +479,39 @@ class RecessGeometry:
             # Every mesh point moves by at most this bound; no boundary can be crossed.
             if displacement < old_margin:
                 return old_result[0], bottom
-        points = self.points @ rotation + position
-        signs = (self.normals @ rotation[:, 2])[self.edge_faces]
-        low, high = np.minimum.reduceat(signs, self.starts), np.maximum.reduceat(signs, self.starts)
-        silhouette = ((low <= 0) & (high > 0)) | ((low < 0) & (high >= 0)) | (self.counts == 1)
-        edges = self.edges[self.starts[silhouette]]
-        xy = points[:, :2]
+        signs = self.normals @ rotation[:, 2]
+        left, right = signs[self._first_face], signs[self._last_face]
+        low, high = np.minimum(left, right), np.maximum(left, right)
+        extra = self._extra_edges
+        if extra.size:
+            rest = signs[self._extra_faces]
+            low[extra] = np.minimum(low[extra], np.minimum.reduceat(rest, self._extra_starts))
+            high[extra] = np.maximum(high[extra], np.maximum.reduceat(rest, self._extra_starts))
+        silhouette = ((low <= 0) & (high > 0)) | ((low < 0) & (high >= 0)) | self._boundary_edge
+        edges = self._edge_vertices[np.flatnonzero(silhouette)]
         # One micrometre only resolves floating-point boundary equality.
-        vertex_ids = np.unique(edges)
-        boundary = xy[vertex_ids]
-        contained = inside(boundary, self.opening, 1e-6)
-        fits = bool(len(edges) and contained.all())
-        margin = 0.0
-        if len(edges) and not contained.all():
+        used = np.zeros(len(self.points), dtype=bool)
+        used[edges] = True
+        vertex_ids = np.flatnonzero(used)
+        inverse = np.empty(len(self.points), dtype=np.intp)
+        inverse[vertex_ids] = np.arange(len(vertex_ids))
+        projected_edges = inverse[edges]
+        boundary = (self.points[vertex_ids] @ rotation + position)[:, :2]
+        outside, farthest = self._outside_opening(boundary, 1e-6)
+        fits, margin = bool(len(edges) and not outside.any()), 0.0
+        if outside.any():
             # An outside mesh vertex remains an outside witness within this distance.
-            margin = max(
-                0.0, float(self._distance_torecess_opening(boundary[~contained]).max()) - 1e-6
-            )
+            margin = max(0.0, farthest - 1e-6)
         if fits:
-            a, b = xy[edges[:, 0]], xy[edges[:, 1]]
-            separation = float("inf")
-            for c, d in zip(self.opening, np.roll(self.opening, -1, axis=0)):
-                cd = d - c
-                for endpoint in (a, b):
-                    u = np.clip(((endpoint - c) * cd).sum(1) / (cd @ cd), 0, 1)
-                    separation = min(
-                        separation,
-                        float(np.linalg.norm(endpoint - c - u[:, None] * cd, axis=1).min()),
-                    )
-                ab = b - a
-                u = np.clip(((c - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-30), 0, 1)
-                separation = min(
-                    separation, float(np.linalg.norm(c - a - u[:, None] * ab, axis=1).min())
-                )
-                candidates = np.all(np.minimum(a, b) < np.maximum(c, d), axis=1) & np.all(
-                    np.maximum(a, b) > np.minimum(c, d), axis=1
-                )
-                aa, bb = a[candidates], b[candidates]
-                ab, cd = bb - aa, d - c
-                crossed = (_cross(ab, c - aa) * _cross(ab, d - aa) < -1e-18) & (
-                    _cross(cd, aa - c) * _cross(cd, bb - c) < -1e-18
-                )
-                if crossed.any():
-                    fits = False
-                    break
+            separation = self._opening_separation(
+                boundary[projected_edges[:, 0]], boundary[projected_edges[:, 1]]
+            )
+            fits = separation is not None
             if fits:
                 margin = max(0.0, separation - 1e-6)
         if not fits and len(edges) and outline_tolerance_m > 0.0:
             fits, margin = self._fits_with_outline_tolerance(
-                boundary, np.searchsorted(vertex_ids, edges), outline_tolerance_m
+                boundary, projected_edges, outline_tolerance_m
             )
         answer = fits, bottom
         self._projection_cache[tolerance_bucket] = key, answer, rotation, position, margin

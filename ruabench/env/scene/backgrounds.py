@@ -33,7 +33,7 @@ def resolve_room(config, read, sources):
     return profile
 
 
-def _physical_floor(stage, workcell_path, imports, *, strict_colliders=False):
+def _physical_floor(stage, workcell_path, imports):
     """Resolve authored floors without adding physics to floorless workcells."""
     from pxr import Sdf, Usd, UsdPhysics
 
@@ -46,7 +46,7 @@ def _physical_floor(stage, workcell_path, imports, *, strict_colliders=False):
         )
 
     floor = stage.GetPrimAtPath(workcell_path + "/workroom/root/floor")
-    if has_floor_collision(floor) if strict_colliders else floor.IsValid():
+    if floor.IsValid():
         return floor, stage.GetPrimAtPath(workcell_path + "/workroom")
     # Earlier exported workcells retain their physical floor in the Room group.
     floor = stage.GetPrimAtPath(workcell_path + "/Room/floor")
@@ -71,7 +71,7 @@ def _physical_floor(stage, workcell_path, imports, *, strict_colliders=False):
             declared_floor = True
             actual = asset.AppendPath(path.MakeRelativePath(source))
             floor = stage.GetPrimAtPath(actual)
-            if has_floor_collision(floor) if strict_colliders else floor.IsValid():
+            if floor.IsValid():
                 shell = Sdf.Path(room["bodies"]["root"]).GetParentPath()
                 if not shell.HasPrefix(source):
                     continue
@@ -102,34 +102,6 @@ def _keep_floor(shell, floor):
     UsdGeom.Imageable(floor).MakeInvisible()
 
 
-def normalize_room_imports(stage, workcell_path, imports, *, replacing_room):
-    """Reconcile explicitly declared legacy room shells after each import pass."""
-    from pxr import Sdf
-
-    floor, floor_shell = _physical_floor(stage, workcell_path, imports, strict_colliders=True)
-    if not replacing_room and (
-        floor is None or not floor.GetPath().HasPrefix(Sdf.Path(workcell_path))
-    ):
-        return
-
-    for item in imports:
-        if not item.get("room_shell"):
-            continue
-        path = Sdf.Path(item["prim_path"])
-        shell = stage.GetPrimAtPath(path)
-        if not shell:
-            continue
-        if floor is not None and floor.GetPath().HasPrefix(path):
-            asset = shell.GetChild("Asset")
-            for name in ("feed_wall", "ClosedPorts"):
-                fixture = asset.GetChild(name)
-                if fixture:
-                    fixture.SetActive(False)
-            _keep_floor(floor_shell, floor)
-        else:
-            shell.SetActive(False)
-
-
 def load_room(
     stage,
     profile,
@@ -141,12 +113,7 @@ def load_room(
 ):
     from pxr import Usd, UsdGeom, UsdLux
 
-    floor, shell = _physical_floor(
-        stage,
-        workcell_path,
-        imports,
-        strict_colliders=any(item.get("room_shell") for item in imports),
-    )
+    floor, shell = _physical_floor(stage, workcell_path, imports)
     floor_path = str(floor.GetPath()) if floor is not None else None
     if floor is not None:
         # Keep the original floor's collision and planner geometry.
@@ -155,10 +122,6 @@ def load_room(
             prim = stage.GetPrimAtPath(workcell_path + "/" + name)
             if prim:
                 prim.SetActive(False)
-    if any(item.get("room_shell") for item in imports):
-        legacy_room = stage.GetPrimAtPath(workcell_path + "/room")
-        if legacy_room.IsValid():
-            legacy_room.SetActive(False)
     if profile.get("replace_workcell_visuals"):
         # The room can be replaced even when the workcell has no physical floor.
         for name in _WORKCELL_ROOM_GROUPS:

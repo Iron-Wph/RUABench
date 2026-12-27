@@ -10,6 +10,7 @@ _PRESERVED_ENTITY_KEYS = (
     "support_contacts",
     "passive_contacts",
     "allow_sleep",
+    "realtime_collider",
     "simplify_convex_collider",
     "simplify_convex_parts",
     "simplify_concave_collider",

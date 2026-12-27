@@ -10,15 +10,12 @@ defaults:
   realtime_rendering: rendering/realtime_bimanual.yaml
   robot: robots/arx5_dual.yaml
 parameters:
-  support_arm: right
-  pick_arm: left
   box_id: box
   lid_id: lid
   kit_part_id: kit_part
   spare_ids: [screw_s, screw_l, washer_s, washer_l]
-  # Box-frame (x, y) of the part already in the box and of the part to add.
+  # Box-frame (x, y) of the part already in the box.
   kit_slot_box_m: [0.055, -0.05]
-  fill_slot_box_m: [-0.055, -0.04]
   # Table (x, y) slots; the seed decides which spare lies in which slot.
   spare_slots_m:
   - [-0.28, 0.38]
@@ -31,20 +28,16 @@ parameters:
   rim_height_m: 0.114
   lid_open_angle_rad: 0.80
   lid_closed_angle_rad: 0.18
-  lid_follow_lookahead_s: 1.40
   reveal_dwell_s: 0.15
   spare_move_tolerance_m: 0.03
   settled_speed_m_s: 0.05
   lost_height_m: 0.65
-  place_clearance_m: 0.06
-  place_clearance_by_kind_m: {screw: 0.080, washer: 0.095}
   required_dwell_s: 0.5
   belt_speed_m_s: 0.038
   conveyor_id: conveyor
   reach_y_m: [-0.42, 0.50]
   window_s: 28.0
   minimum_travel_m: 0.15
-  require_lid_support: false
 entities:
 - entity_id: table
   role: static

@@ -20,15 +20,12 @@ __all__ = [
     "INTERACTION_CLUTTER_TASKS",
     "TASK_KEYS",
     "bounds",
-    "dependency_order",
     "normalize_modes",
     "prepare_adaptations",
-    "prepare_entity_pool",
     "prepare_pool",
     "read_task_layers",
     "sample_lighting",
     "select_combination",
-    "select_entities",
     "symmetric",
 ]
 

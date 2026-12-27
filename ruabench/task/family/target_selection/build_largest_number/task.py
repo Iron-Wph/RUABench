@@ -3,7 +3,6 @@ from math import cos, radians
 
 import numpy as np
 
-from ruabench.core.config import as_float
 from ruabench.core.language import instruction_template
 from ruabench.env.scene.physics.contacts import is_contact_grasped
 from ruabench.task.base import TaskResult as TaskResult
@@ -23,7 +22,6 @@ class DigitArrangementTask(RuleTask):
     config_fields = RuleTask.config_fields | {
         "inspection_dwell_s",
         "inspection_tilt_tolerance_deg",
-        "inspection_outward_y_offset_m",
     }
 
     def validate_config(self):
@@ -33,15 +31,6 @@ class DigitArrangementTask(RuleTask):
         inspect_tol = self.config.get("inspection_tilt_tolerance_deg")
         if inspect_tol is not None and not 0 < float(inspect_tol) < 85:
             raise ValueError("inspection_tilt_tolerance_deg must be in (0, 85)")
-        try:
-            as_float(
-                self.config.inspection_outward_y_offset_m,
-                "inspection_outward_y_offset_m",
-                min_value=0,
-                max_value=0.25,
-            )
-        except ValueError:
-            raise ValueError("inspection_outward_y_offset_m must be in [0, 0.25]") from None
 
     def sample_episode(self, seed):
         super().sample_episode(seed)

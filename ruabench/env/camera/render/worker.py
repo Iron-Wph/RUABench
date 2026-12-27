@@ -82,15 +82,89 @@ class RenderWorker:
         return passes_run, render_limit, cpu_limit
 
     @staticmethod
+    def _deinstance_dynamic_bodies(stage, root_paths, *, exposed_roots=None):
+        """Un-instance dynamic body subtrees in the visual replica so USD scene delegate refreshes all instances."""
+        roots = tuple(dict.fromkeys(str(path) for path in (root_paths or ()) if path))
+        if not roots or not hasattr(stage, "GetPrimAtPath"):
+            return 0
+        from pxr import Usd
+
+        uninstanced = 0
+        for _ in range(16):
+            inst_paths = []
+            for path in roots:
+                prim = stage.GetPrimAtPath(path)
+                if not prim or not prim.IsValid():
+                    continue
+                anc = prim
+                while anc and anc.IsInstanceProxy():
+                    anc = anc.GetParent()
+                if anc and anc.IsValid() and (anc.IsInstance() or anc.IsInstanceable()):
+                    inst_paths.append(anc.GetPath())
+                    continue
+                for desc in Usd.PrimRange(prim):
+                    if desc.IsInstance() or desc.IsInstanceable():
+                        inst_paths.append(desc.GetPath())
+            unique = list(dict.fromkeys(inst_paths))
+            if not unique:
+                break
+            changed = 0
+            for inst_path in unique:
+                inst_prim = stage.GetPrimAtPath(inst_path)
+                if inst_prim and inst_prim.IsValid() and inst_prim.IsInstanceable():
+                    inst_prim.SetInstanceable(False)
+                    if exposed_roots is not None:
+                        exposed_roots.add(str(inst_path))
+                    uninstanced += 1
+                    changed += 1
+            if not changed:
+                break
+        return uninstanced
+
+    @classmethod
+    def _prepare_dynamic_update(cls, stage, paths, *, reloaded=()):
+        # A proxy can expose its entire instance owner, including siblings
+        # outside the requested subtree. Clean those roots after composition.
+        roots = set(reloaded)
+        count = cls._deinstance_dynamic_bodies(stage, paths, exposed_roots=roots)
+        if roots:
+            cls._disable_stage_physics(stage, roots)
+        return count
+
+    @classmethod
+    def _deinstance_visual_targets(cls, stage, visuals, seen_paths):
+        """Ensure newly targeted dynamic visual subtrees are de-instanced before authoring."""
+        if not visuals:
+            return 0
+        new_paths = [
+            prim_path for prim_path, _, _ in visuals if prim_path and prim_path not in seen_paths
+        ]
+        if not new_paths:
+            return 0
+        uninstanced = cls._prepare_dynamic_update(stage, new_paths)
+        seen_paths.update(new_paths)
+        return uninstanced
+
+    @staticmethod
     def _disable_stage_physics(stage, roots=None):
         """Disable rigid bodies, colliders, articulations, and joints in the visual-only replica."""
-        from pxr import PhysxSchema, Usd, UsdPhysics
+        from pxr import Usd, UsdPhysics
+
+        try:
+            from pxr import PhysxSchema
+        except ImportError:
+            PhysxSchema = None
 
         if roots is None:
             prims = stage.Traverse()
         else:
             prims = []
-            for root_path in roots:
+            # A reloaded root may already cover several nested instances.
+            previous_root = None
+            for root_path in sorted(map(str, roots)):
+                if previous_root and root_path.startswith(previous_root + "/"):
+                    continue
+                previous_root = root_path
                 root_prim = stage.GetPrimAtPath(root_path)
                 if root_prim and root_prim.IsValid():
                     prims.extend(Usd.PrimRange(root_prim))
@@ -104,7 +178,7 @@ class RenderWorker:
                 # Only this render worker owns the visual copy. Its transforms
                 # come from the physics process, so no collider needs cooking.
                 prim.RemoveAPI(UsdPhysics.CollisionAPI)
-            if prim.HasAPI(PhysxSchema.PhysxArticulationAPI):
+            if PhysxSchema is not None and prim.HasAPI(PhysxSchema.PhysxArticulationAPI):
                 PhysxSchema.PhysxArticulationAPI(prim).CreateArticulationEnabledAttr().Set(False)
             if prim.IsA(UsdPhysics.Joint):
                 UsdPhysics.Joint(prim).CreateJointEnabledAttr().Set(False)
@@ -148,13 +222,52 @@ class RenderWorker:
                 raise RuntimeError("could not remove replaced render assets")
             for path in copies:
                 parent = Sdf.Path(path).GetParentPath()
-                if parent != Sdf.Path.absoluteRootPath and not destination.GetPrimAtPath(parent):
-                    Sdf.CreatePrimInLayer(destination, parent)
+                if parent != Sdf.Path.absoluteRootPath:
+                    to_define = []
+                    cursor = parent
+                    while cursor != Sdf.Path.absoluteRootPath:
+                        dest_spec = destination.GetPrimAtPath(cursor)
+                        src_spec = source.GetPrimAtPath(cursor)
+                        if dest_spec is None or (
+                            dest_spec.specifier == Sdf.SpecifierOver
+                            and src_spec is not None
+                            and src_spec.specifier == Sdf.SpecifierDef
+                        ):
+                            to_define.append(cursor)
+                        cursor = cursor.GetParentPath()
+                    if not destination.GetPrimAtPath(parent):
+                        Sdf.CreatePrimInLayer(destination, parent)
+                    for ancestor in reversed(to_define):
+                        spec = destination.GetPrimAtPath(ancestor)
+                        src_spec = source.GetPrimAtPath(ancestor)
+                        if spec is not None:
+                            spec.specifier = (
+                                src_spec.specifier if src_spec is not None else Sdf.SpecifierDef
+                            )
+                            if src_spec is not None and not spec.typeName and src_spec.typeName:
+                                spec.typeName = src_spec.typeName
                 if not Sdf.CopySpec(source, path, destination, path):
                     raise RuntimeError(f"could not reload render asset: {path}")
 
+    @staticmethod
+    def _select_deinstance_targets(roots, dynamic_paths):
+        """Filter reloaded roots to dynamic-body subtrees so static background instances stay instanced."""
+        if dynamic_paths is None:
+            return tuple(roots)
+        targets = []
+        for root in roots:
+            root_prefix = root + "/"
+            for path in dynamic_paths:
+                if path == root or path.startswith(root_prefix):
+                    targets.append(path)
+                elif root.startswith(path + "/"):
+                    targets.append(root)
+        return tuple(dict.fromkeys(targets))
+
     @classmethod
-    def _reload_roots_chunked(cls, stage, source, changed_paths, sim, *, chunk_size=1):
+    def _reload_roots_chunked(
+        cls, stage, source, changed_paths, sim, *, chunk_size=1, dynamic_paths=None
+    ):
         """Apply multi-prim USD reloads in small batches so RTX compiles without starving sibling workers."""
         if chunk_size < 1:
             raise ValueError("chunk_size must be positive")
@@ -181,7 +294,9 @@ class RenderWorker:
         last_index = len(copy_batches) - 1
         for idx, batch in enumerate(copy_batches):
             cls._replace_roots(stage, source, batch)
-            cls._disable_stage_physics(stage, batch)
+            cls._prepare_dynamic_update(
+                stage, cls._select_deinstance_targets(batch, dynamic_paths), reloaded=batch
+            )
             if idx < last_index:
                 t_r = monotonic()
                 sim.render()
@@ -277,6 +392,7 @@ class RenderWorker:
             mark_startup("USD scene load")
             omni.usd.get_context().open_stage(str(output / "stage.usda"))
             stage = omni.usd.get_context().get_stage()
+            cls._deinstance_dynamic_bodies(stage, paths)
             cls._disable_stage_physics(stage)
             mark_startup("simulation context creation")
             sim_cfg = SimulationSettings.build(config)
@@ -409,6 +525,7 @@ class RenderWorker:
             external_poses = [[*p["position"], *p["orientation"]] for p in camera_poses]
             free, pending = list(range(shape[0])), []
             visual_inputs, visual_state = {}, {}
+            deinstanced_visual_paths = set()
             wrist_shaders_warmed = False
             material_only_reload = False
             baseline_render_s = None
@@ -427,6 +544,11 @@ class RenderWorker:
                     if message.get("appearance_root") is not None:
                         from ruabench.env.camera.render.material_reload import apply_material_reload
 
+                        for saved_inputs in visual_inputs.values():
+                            SceneObject.restore_visual_inputs(saved_inputs)
+                        visual_inputs.clear()
+                        visual_state.clear()
+                        deinstanced_visual_paths.clear()
                         material_only = paths == tuple(message["paths"]) and apply_material_reload(
                             stage.GetRootLayer(),
                             source,
@@ -440,8 +562,6 @@ class RenderWorker:
                         if material_only:
                             material_only_reload = True
                             previous_poses = [None] * len(transforms)
-                            visual_inputs.clear()
-                            visual_state.clear()
                             return True
                     reset_products = cls._should_reset_render_products(
                         sensors, message["changed_paths"]
@@ -453,13 +573,22 @@ class RenderWorker:
                         SceneObject.restore_visual_inputs(saved_inputs)
                     visual_inputs.clear()
                     visual_state.clear()
+                    deinstanced_visual_paths.clear()
                     if len(message["changed_paths"]) > 1:
                         cls._reload_roots_chunked(
-                            stage, source, message["changed_paths"], sim, chunk_size=1
+                            stage,
+                            source,
+                            message["changed_paths"],
+                            sim,
+                            chunk_size=1,
+                            dynamic_paths=message["paths"],
                         )
+                        cls._prepare_dynamic_update(stage, message["paths"])
                     else:
                         cls._replace_roots(stage, source, message["changed_paths"])
-                        cls._disable_stage_physics(stage, message["changed_paths"])
+                        cls._prepare_dynamic_update(
+                            stage, message["paths"], reloaded=message["changed_paths"]
+                        )
                     paths = tuple(message["paths"])
                     transforms = bind_transforms(paths)
                     previous_poses = [None] * len(transforms)
@@ -525,6 +654,8 @@ class RenderWorker:
                     for key in tuple(visual_state):
                         if key[0] == path:
                             del visual_state[key]
+                raw_visuals = message.get("visuals", ())
+                cls._deinstance_visual_targets(stage, raw_visuals, deinstanced_visual_paths)
                 if message["warmup"] and not message.get("reset_history", False):
                     # Initialize camera render products and pre-compile both fractional-opacity and
                     # opaque VisualInstanceMaterial shader permutations on initially hidden process
@@ -612,7 +743,6 @@ class RenderWorker:
                         sim.render()
                         if is_reload_warmup:
                             sleep(0.20 if len(CameraUtils.wrist_views(config.camera)) > 1 else 0.15)
-                    raw_visuals = message.get("visuals", ())
                     if raw_visuals:
                         expanded_visuals = []
                         has_hidden = False
@@ -668,7 +798,7 @@ class RenderWorker:
                                     sleep(min(0.35, max(0.15, (monotonic() - t_hid) * 0.70)))
                 CameraUtils.apply_visuals(
                     stage,
-                    message.get("visuals", ()),
+                    raw_visuals,
                     visual_inputs,
                     visual_state,
                     batch_notices=not message.get("reset_history", False),

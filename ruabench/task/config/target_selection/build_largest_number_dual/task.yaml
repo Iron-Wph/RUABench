@@ -5,7 +5,6 @@ defaults:
 parameters:
   required_dwell_s: 0.5
   inspection_dwell_s: 0.25
-  inspection_outward_y_offset_m: 0.25
   rule_kind: number
   carrier_speed_m_s: 0.004
   departure_y_m: 0.65
@@ -185,34 +184,3 @@ overrides:
     settings:
       enable_translucency: false
 randomization: {}
-variants:
-  dual_panda:
-    parameters:
-      layout: {object_x_m: -0.24, alternate_x_offset_m: 0.02}
-    layout:
-      pickup:
-        offset_m:
-          x: [-0.025, 0.025]
-    overrides:
-      scene:
-        imports:
-        - asset_path: ../../../../../assets/objects/furniture/wc_robot_pedestal_graphite/asset.usd
-          prim_path: /World/RobotAPedestal
-          position: [-0.56, -0.5, 0]
-          scale: [1, 1, 1]
-          visual_only: false
-          deactivate_prims: [/World/Workcell/robot_pedestal]
-        - asset_path: ../../../../../assets/objects/furniture/wc_robot_pedestal_graphite/asset.usd
-          prim_path: /World/RobotBPedestal
-          position: [-0.56, 0.5, 0]
-          scale: [1, 1, 1]
-          visual_only: false
-      robot:
-        motion: {guarded_pose_local_ik: true, guarded_pose_max_joint_delta_rad: 1.2}
-        arms:
-          right:
-            model: models/panda.yaml
-            position_m: [-0.56, -0.5, 0.852]
-          left:
-            model: models/panda.yaml
-            position_m: [-0.56, 0.5, 0.852]

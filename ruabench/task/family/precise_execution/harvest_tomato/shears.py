@@ -3,7 +3,6 @@
 from math import sqrt
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 from ruabench.env.robot.harvest_shears import MAX_ANGLE_RAD
 
@@ -21,24 +20,6 @@ def blade_angle(right):
         return right["shears"]["blade_angle_rad"]
     # Nominal input is used only for planning sweeps and historical trace playback.
     return MAX_ANGLE_RAD * np.clip(right["finger_gap"] / right["gripper_max_width_m"], 0.0, 1.0)
-
-
-def nominal_blades(right, pivot_m=PIVOT_M):
-    """Predict blade transforms for an explicitly planned wrist and actuator command."""
-    rotation = Rotation.from_quat(np.roll(right["hand_quaternion"], -1))
-    pivot = np.asarray(right["hand_position"]) + rotation.apply([pivot_m, 0.0, 0.0])
-    angle = blade_angle(right)
-    parts = {}
-    for side, sign in (("left", 1), ("right", -1)):
-        frame = rotation * Rotation.from_rotvec([0.0, 0.0, sign * angle / 2])
-        parts[side] = {"position": pivot, "orientation_wxyz": np.roll(frame.as_quat(), 1)}
-    return {
-        "parts": parts,
-        "left_blade": "left",
-        "right_blade": "right",
-        "blade_angle_rad": angle,
-        "commanded_aperture_rad": angle,
-    }
 
 
 def precompute_blade_xforms(shears):

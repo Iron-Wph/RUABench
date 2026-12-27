@@ -17,8 +17,8 @@ from ruabench.core import fast_flags as _FAST_FLAGS
 from ruabench.core.clock import RealtimeOverrun as RealtimeOverrun
 from ruabench.core.clock import SimulationClock
 from ruabench.core.resources import pins_simulation_cpu, simulation_cpu_affinity
-from ruabench.core.task_contract import task_contract
 from ruabench.runner.peer_activity import host_activity, wait_for_host_start
+from ruabench.runner.recording.reporting import result_at_task_deadline
 from ruabench.runner.scoring_batch import DEFAULT_BATCH_MODE, batch_enabled
 from ruabench.task.shared.scoring import task_score_weights
 
@@ -181,23 +181,6 @@ class RolloutRunner:
         self._scoring_batch_mode = mode
         self._scoring_batch_disabled = mode.strip().lower() in {"off", "0", ""}
 
-    @property
-    def batch_scoring(self) -> bool:
-        if self._scoring_batch_disabled:
-            return False
-        env = self.env
-        slots = getattr(env, "slots", ())
-        if slots and any(getattr(getattr(s, "task", None), "task_id", None) for s in slots):
-            return any(self._slot_batch_enabled(s) for s in slots)
-        config = getattr(env, "config", None)
-        environments = getattr(config, "environments", ())
-        if environments:
-            return any(
-                batch_enabled(getattr(item, "task_id", None), self._scoring_batch_mode)
-                for item in environments
-            )
-        return batch_enabled(getattr(config, "task_id", None), self._scoring_batch_mode)
-
     def _slot_batch_enabled(self, slot) -> bool:
         if self._scoring_batch_disabled:
             return False
@@ -223,26 +206,23 @@ class RolloutRunner:
         """Advance the shared simulation for `substeps` physics steps, then refresh state once."""
         env = self.env
         batch = getattr(env.interactive_scene, "_ruabench_rigid_state", None)
-        # Resolve compatibility only once per batch, outside the inner physics steps.
-        task_slots = (
-            tuple((slot, task_contract(slot.task)) for slot in env.slots) if substeps > 1 else ()
-        )
+        substep_slots = env.slots if substeps > 1 else ()
         windows = {}
         if not self._scoring_batch_disabled and 1 < substeps <= 10:
-            for slot, contract in task_slots:
+            for slot in env.slots:
                 if (
                     slot.active
-                    and contract.begin_score_window is not None
+                    and slot.task.begin_score_window is not None
                     and self._slot_batch_enabled(slot)
                 ):
-                    window = contract.begin_score_window(substeps)
+                    window = slot.task.begin_score_window(substeps)
                     if window is not None:
                         windows[id(slot)] = window
         # Sensors and force-limited hand control run at the physics rate. The
         # final step is sampled by _update_state together with the full scene.
         tactile_robots = tuple(
             robot
-            for slot, _ in task_slots
+            for slot in substep_slots
             for robot in getattr(slot.world, "robots", {}).values()
             if getattr(robot, "_tactile_sensor", None) is not None
         )
@@ -272,10 +252,10 @@ class RolloutRunner:
                         else:
                             slot.world.robot.control(write=False)
                 if substeps > 1:
-                    for slot, contract in task_slots:
+                    for slot in env.slots:
                         if not slot.active:
                             continue
-                        hook = contract.step_substep_forces
+                        hook = slot.task.step_substep_forces
                         if hook is not None:
                             if len(getattr(slot.world, "robots", ())) > 1:
                                 slot.world.scene._ruabench_robots = slot.world.robots
@@ -304,18 +284,18 @@ class RolloutRunner:
                         and hasattr(batch, "populate_live_contacts")
                         and any(
                             slot.active
-                            and (id(slot) in windows or contract.step_substep_events is not None)
-                            for slot, contract in task_slots
+                            and (id(slot) in windows or slot.task.step_substep_events is not None)
+                            for slot in env.slots
                         )
                     ):
                         batch.populate_live_contacts()
-                    for slot, contract in task_slots:
+                    for slot in env.slots:
                         if not slot.active:
                             continue
                         # A hook can read the just-completed step's collider pairs.
                         window = windows.get(id(slot)) if windows else None
                         event_hook = (
-                            window.capture if window is not None else contract.step_substep_events
+                            window.capture if window is not None else slot.task.step_substep_events
                         )
                         if event_hook is not None:
                             event_hook(slot.world.scene, dt, (env.steps - slot.start_step) * dt)
@@ -423,7 +403,7 @@ class RolloutRunner:
         try:
             while not env.stop.is_set():
                 waiting = False
-                env.receive()
+                self.receive()
                 for slot in env.slots:
                     if not slot.active:
                         continue
@@ -462,7 +442,7 @@ class RolloutRunner:
                             slot.world_state, control_boundary=env.steps % env.control_steps == 0
                         )
                         if actions.error:
-                            env._handle_action_error(slot)
+                            self.handle_action_error(slot)
                             if not slot.active:
                                 continue
                         waiting |= actions.active is None and actions.pending is not None
@@ -533,14 +513,11 @@ class RolloutRunner:
             if hasattr(run_cfg, "get")
             else getattr(run_cfg, "difficulty", None)
         )
-        clock = SimulationClock(
+        return SimulationClock(
             mode=mode,
             time_scale=time_scale,
             preset=preset,
         )
-        if env._epoch is not None:
-            clock.epoch = env._epoch
-        return clock
 
     def finish_unavailable_agents(self):
         env = self.env
@@ -554,8 +531,6 @@ class RolloutRunner:
 
     def iterations(self, *, resume=False):
         env = self.env
-        if env.clock is None:
-            env.clock = env._resolve_run_clock()
         # Collect SDK startup cycles, refresh initial images, then start episode timing.
         setup_started = time.monotonic()
         profiled = env.profiled
@@ -568,9 +543,9 @@ class RolloutRunner:
             env.startup_gc = {"collected": collected, "elapsed_s": time.perf_counter() - started}
         if env.renderer is not None and not resume:
             for slot in env.slots:
-                contract = task_contract(slot.task)
-                if not contract.frame_processors:
-                    commands = contract.visual_commands_at_capture
+                task = slot.task
+                if not task.frame_processors:
+                    commands = task.visual_commands_at_capture
                     if commands is not None:
                         slot.world.apply_devices(commands(slot.state))
             frame_processors = env.render_frame_processors()
@@ -585,10 +560,10 @@ class RolloutRunner:
             # SDK startup/reset/close collect explicitly; keep cyclic scans outside timed stepping.
             gc.disable()
             env._owns_gc_pause = True
-        env._finish_unavailable_agents()
+        self.finish_unavailable_agents()
         for slot in env.slots:
             if slot.active:
-                slot.metrics.controller = env._controller_name()
+                slot.metrics.controller = self.controller_name()
         lock_wait_s = 15.0
         deadline = None
         if not resume:
@@ -611,7 +586,7 @@ class RolloutRunner:
             if not resume:
                 if deadline is not None:
                     timeout_s = max(0.0, deadline - time.monotonic())
-                env._sync_epoch_barrier("pre", timeout_s=timeout_s)
+                sync_epoch_barrier("pre", timeout_s=timeout_s)
                 if warmup is not None:
                     # Publishing metadata lets the client issue its first time-bounded RPC.
                     # Keep the wait for slower peers inside the startup budget.
@@ -637,7 +612,7 @@ class RolloutRunner:
         else:
             env._finish_setup(setup_started)
         env.frame_time = getattr(env, "frame_time", 0.0)
-        env._resolve_eval_decimation()
+        self.resolve_eval_decimation()
         dt = 1 / env.config.environment.simulation.physics_hz
         tactile_feedback = getattr(env.config.environment.simulation, "tactile_feedback", False)
         guard = env._realtime_guard
@@ -664,7 +639,6 @@ class RolloutRunner:
                 "initial_requests_s",
             ):
                 env.timings.setdefault(name, [])
-        task_slots = tuple((slot, task_contract(slot.task)) for slot in env.slots)
         fast_tick_20hz = _FAST_FLAGS.fast_tick_20hz()
         while not env.stop.is_set() and any(s.active for s in env.slots):
             iteration_started = time.perf_counter() if profiled else 0.0
@@ -672,30 +646,23 @@ class RolloutRunner:
             capture_duration = record_duration = 0.0
             now = env.steps * dt
             started = time.perf_counter() if profiled else 0.0
-            env.receive()
+            self.receive()
             if offline:
-                env._wait_offline_inputs()
+                self.wait_offline_inputs()
             if profiled:
                 receive_duration += time.perf_counter() - started
             started = time.perf_counter() if profiled else 0.0
             waited = True
             if not offline:
-                waited = env._wait_for_control(env.clock.deadline_for(now))
+                waited = self.wait_for_control(env.clock.deadline_for(now))
             if profiled:
                 wait_duration = time.perf_counter() - started
             if env.steps % control == 0:
                 started = time.perf_counter() if profiled else 0.0
-                if (
-                    fast_tick_20hz
-                    and not offline
-                    and waited is False
-                    and "receive" not in getattr(env, "__dict__", ())
-                    and getattr(getattr(env, "receive", None), "__qualname__", "")
-                    == "RUABenchEnvironment.receive"
-                ):
+                if fast_tick_20hz and not offline and waited is False:
                     self.receive_control()
                 else:
-                    env.receive()
+                    self.receive()
                 if profiled:
                     receive_duration += time.perf_counter() - started
                 decision_started = time.perf_counter() if profiled else 0.0
@@ -717,7 +684,7 @@ class RolloutRunner:
                         else:
                             slot.actions._prepare(slot.world_state)
                         if slot.actions.error:
-                            env._handle_action_error(slot)
+                            self.handle_action_error(slot)
                     elif slot.motion is not None:
                         slot.motion.update(slot.state)
             substeps = env.effective_eval_decimation
@@ -743,17 +710,17 @@ class RolloutRunner:
                 env.timings["controller_update_s"].append(time.perf_counter() - started)
             started = time.perf_counter() if profiled else 0.0
             if substeps > 1:
-                env._step_physics(dt, substeps=substeps)
+                self.step_physics(dt, substeps=substeps)
             else:
-                env._step_physics(dt)
+                self.step_physics(dt)
             if profiled:
                 env.timings["physics_s"].append(time.perf_counter() - started)
             started = time.perf_counter() if profiled else 0.0
-            for slot, contract in task_slots:
+            for slot in env.slots:
                 if not slot.active:
                     continue
                 at_limit = env.steps - slot.start_step >= max_steps
-                run_to_terminal = contract.run_to_task_terminal
+                run_to_terminal = slot.task.run_to_task_terminal
                 task_deadline = at_limit and (run_to_terminal or slot.action_source_stopped)
                 # Task predicates use the current pairs. Accumulated history is
                 # copied when the episode is finished or archived.
@@ -785,9 +752,9 @@ class RolloutRunner:
                         if result.status != "running":
                             env.finish_slot(slot, str(result.status))
                         else:
-                            env._handle_action_error(slot)
+                            self.handle_action_error(slot)
                 if task_deadline:
-                    result = slot.result = env._result_at_task_deadline(result)
+                    result = slot.result = result_at_task_deadline(result)
                 terminal = result.status != "running"
                 if not terminal and at_limit:
                     env.finish_slot(slot, "timeout")
@@ -883,7 +850,7 @@ class RolloutRunner:
     def loop(self):
         env = self.env
         if env._iterator is None:
-            env._iterator = env._iterations(resume=env.epoch is not None)
+            env._iterator = self.iterations(resume=env.epoch is not None)
         for _ in env._iterator:
             pass
         env._iterator = None
@@ -947,9 +914,9 @@ class RolloutRunner:
                         env.finish_slot(slot, "layout_captured")
             else:
                 in_loop = True
-                env.loop()
+                self.loop()
         except RealtimeOverrun as exc:
-            env._invalidate_overrun(exc)
+            env.reporter.invalidate_overrun(exc)
             (env.output / "failure.txt").write_text(traceback.format_exc())
         except Exception as exc:
             env.invalidate_remaining(f"{type(exc).__name__}: {exc}")
@@ -960,17 +927,13 @@ class RolloutRunner:
             if env._realtime_guard is not None:
                 env._realtime_guard.enabled = False
             if env.epoch is not None and not env.wall_s:
-                env.wall_s = (
-                    env.clock.elapsed_wall_s()
-                    if env.clock is not None
-                    else time.monotonic() - env.epoch
-                )
+                env.wall_s = env.clock.elapsed_wall_s()
             if scene_frozen:
                 gc.unfreeze()
             if _retain and env._policy_router is not None:
-                env._finish_command_bridge()
+                self.finish_command_bridge()
             cleanup_errors = [] if _retain else env._cleanup()
-        return env._write_report(started, cleanup_errors)
+        return env.reporter.write_report(started, cleanup_errors)
 
     def finish_command_bridge(self):
         env = self.env

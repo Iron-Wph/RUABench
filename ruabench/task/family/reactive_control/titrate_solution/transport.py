@@ -112,10 +112,7 @@ def transport_drops(self, dt, amount, source_active):
                 drop for drop in self._flights if drop["arrival_time_s"] > earliest_arrival
             ]
             delivered = sum(drop["volume_ml"] for drop in arrived)
-            if self.receiver_accepts:
-                self.pending_ml += delivered
-            else:
-                self.spilled_ml += delivered
+            self._receive_drop(delivered)
             outgoing += delivered
         if full_due:
             volume = min(c.drop_volume_ml, self.nozzle_ml)

@@ -58,7 +58,6 @@ randomization:
   - name: camera_right
     station_xy_m: [-0.255, 0.40]
     yaw_rad: 2.6179938779914944
-    cup_transfer_height_m: 0.962
     receiver_xy_m: [-0.18, -0.25]
   # Chosen independently of the dispenser side; the mat follows the cup.
   cup_positions_xy_m: [[0.12, -0.2], [0.12, 0.0]]

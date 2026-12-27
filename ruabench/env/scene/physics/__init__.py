@@ -19,7 +19,5 @@ __all__ = [
 
 def __getattr__(name):
     if name == "contact_reader":
-        if "_contact_reader" in globals():
-            return globals()["_contact_reader"]
         return import_module("ruabench_native._contact_reader")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

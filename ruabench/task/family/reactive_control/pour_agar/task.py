@@ -26,13 +26,6 @@ from ruabench.task.shared.scoring import measured_progress
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.substep_guards import check_substep_min_z
 
-__all__ = [
-    "AgarPetriModel",
-    "DexterousPetriTask",
-    "axisymmetric_rim_spout_world",
-    "segment_hits_lid",
-]
-
 _SEVEN_SEG = (
     "abcdef",  # 0
     "bc",  # 1
@@ -713,7 +706,6 @@ class DexterousPetriTask(BaseTask):
             "dish_rim_z_local_m",
             "target_volume_min_ml",
             "target_volume_max_ml",
-            "target_volume_nominal_ml",
             "max_spill_ml",
             "lid_radius_m",
             "lid_skirt_height_m",

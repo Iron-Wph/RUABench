@@ -54,7 +54,6 @@ entities:
     - 1
     - 0
     mixed_stock: true
-    retry_lost_placement: true
     compliant_carry: true
     carry_transport_only: true
     wide_stock: false
@@ -67,21 +66,6 @@ entities:
     single_set_only: true
     restrict_belt_neighbors: true
     infeed_y_m: -1.43
-    parallel_assembly_layers:
-    - 0
-    - 0
-    - 0
-    - 0
-    - 0
-    - 0
-    # Place red1 before its neighbor red2, as in the successful assembly.
-    - 1
-    - 2
-    - 3
-    - 3
-    - 4
-    - 4
-    - 5
     moving_pick_windows_m:
       right:
       - -0.55
@@ -1767,16 +1751,8 @@ overrides:
       table: table_support
     imports:
     - asset_path: ../../../../../assets/scenes/workcells/warehouse/closed/asset.usd
-      source_prim: /World/Workcell
-      disabled_graphs:
-      - table_frame
-      - table_slab
-      - robot_pedestal
-      - TableSupport
-      - Lighting
-      prim_path: /World/WarehouseRoom
-      room_shell: true
-      visual_only: true
+      source_prim: /World/Workcell/workroom
+      prim_path: /World/Workcell/workroom
       deactivate_prims:
       - /World/Workcell/Room
       - /World/Workcell/robot_pedestal

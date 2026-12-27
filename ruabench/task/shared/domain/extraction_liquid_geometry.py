@@ -306,14 +306,3 @@ def liquid_mesh_points(
         # geometry jitter, and the renderer still receives exactly N points.
         padding = (tuple(anchor.tolist()),) * (triangle_slots * 3 - len(occupied))
         return tuple(map(tuple, occupied.tolist())) + padding
-
-
-def mesh_volume_ml(points):
-    """Signed volume of outward-wound triangle soup (degenerate slots add zero)."""
-    triangles = np.asarray(points, dtype=float).reshape(-1, 3, 3)
-    # Shift to a nearby reference to avoid cancellation for translated cavities.
-    triangles = triangles - triangles.reshape(-1, 3).mean(axis=0)
-    return float(
-        np.einsum("ij,ij->i", triangles[:, 0], np.cross(triangles[:, 1], triangles[:, 2])).sum()
-        * (1e6 / 6)
-    )

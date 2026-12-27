@@ -61,7 +61,6 @@ class Task(AssemblyTask):
         return {**dict(self.placement_scores), "completion": self.completion_points}
 
     config_fields = AssemblyTask.config_fields | {
-        "staging_positions_xy_m",
         "bowl_feed_y_m",
         "pickup_ready_y_m",
         "pickup_clearance_y_m",
@@ -71,12 +70,6 @@ class Task(AssemblyTask):
 
     def validate_config(self):
         super().validate_config()
-        positions = self.config.staging_positions_xy_m
-        if set(positions) != {"part0", "part1", "part2"} or any(
-            len(xy) != 2 or not all(isfinite(v) for v in xy) for xy in positions.values()
-        ):
-            raise ValueError("staging_positions_xy_m requires three finite tabletop positions")
-
         for bounds in (self.config.receiver_x_m, self.config.receiver_y_m):
             if len(bounds) != 2 or not all(isfinite(v) for v in bounds) or bounds[0] > bounds[1]:
                 raise ValueError("invalid receiver position range")
@@ -241,7 +234,27 @@ class Task(AssemblyTask):
                 required_items=self.required_feed_props,
                 center_x_m=belt_x,
                 accept=acceptable_queue,
+                realtime_colliders=self.uses_realtime_colliders,
             )
+            # The same 256-piece prop can enter single-arm, dexterous and dual-arm queues.
+            # Select it by the sampled asset and support, never by a seed or slot number.
+            belt_bottles = {
+                prop["entity_id"]
+                for prop in record["objects"]
+                if prop["support"] == "conveyor"
+                and prop["asset"] == "bottle_profile_00005"
+                and prop["entity_id"].startswith("background_clutter_")
+            }
+            if self.uses_realtime_colliders and belt_bottles:
+                entities = tuple(
+                    replace(
+                        entity,
+                        parameters={**entity.parameters, "realtime_collider": True},
+                    )
+                    if entity.entity_id in belt_bottles
+                    else entity
+                    for entity in entities
+                )
             self.sampled["background_clutter"] = record
             props = [(prop["entity_id"], prop["position_m"][1]) for prop in record["objects"]]
 

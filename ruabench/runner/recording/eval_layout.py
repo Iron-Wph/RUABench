@@ -55,11 +55,6 @@ def _asset_path(root, relative):
 _ASSET_SYMLINK_CACHE: dict[Path, tuple[tuple[Path, Path], ...]] = {}
 
 
-def clear_asset_symlink_cache() -> None:
-    """Clear the cached symlink index used to map resolved paths back into asset roots."""
-    _ASSET_SYMLINK_CACHE.clear()
-
-
 def _scan_asset_symlinks(root: Path) -> tuple[tuple[Path, Path], ...]:
     resolved_root = root.resolve()
     cached = _ASSET_SYMLINK_CACHE.get(resolved_root)
@@ -306,10 +301,6 @@ def summarize_entity(entity) -> dict:
             [float(x) for x in scale] if isinstance(scale, (list, tuple)) else float(scale)
         )
     return entry
-
-
-def layout_entities(layout: dict) -> list[dict]:
-    return list(layout["entities"])
 
 
 def _quaternion_angle_deg(left, right) -> float:

@@ -16,10 +16,31 @@ def polygon_area(points):
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
 
 
+def _finite_bounds(points):
+    """Use the full clipping path for an empty or non-finite polygon."""
+    if not points:
+        return None
+    xs, ys = zip(*points)
+    if not isfinite(sum(xs) + sum(ys)):
+        return None
+    return min(xs), max(xs), min(ys), max(ys)
+
+
 def clip_convex(subject, boundary):
     """Clip a polygon against a counter-clockwise convex plate outline."""
     result = list(subject)
+    box = _finite_bounds(result)
     for a, b in zip(boundary, boundary[1:] + boundary[:1]):
+        if box is not None:
+            # The signed cross product is smallest at this box corner. If it
+            # lies strictly inside, clipping this edge would copy every point.
+            # Keep the original arithmetic near the boundary.
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            xmin, xmax, ymin, ymax = box
+            x = xmax if dy >= 0 else xmin
+            y = ymin if dx >= 0 else ymax
+            if dx * (y - a[1]) - dy * (x - a[0]) > 1e-9:
+                continue
 
         def side(p):
             return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
@@ -35,6 +56,7 @@ def clip_convex(subject, boundary):
         result = clipped
         if not result:
             break
+        box = _finite_bounds(result)
     return result
 
 

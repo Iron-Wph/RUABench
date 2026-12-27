@@ -49,33 +49,12 @@ parameters:
     - obstacle1
     - obstacle2
     minimum_high_height_m: 0.028
-    manipulation_settings:
-      grasp:
-        obstacle4:
-          pre_grasp_width_m: 0.05
-          release_width_m: 0.05
-          close_duration_s: 0.6
-          close_ramp_s: 0.25
-          grasp_stable_dwell_s: 0.0
-          monitor_held_object: true
-          closed_grasp_width_m: 0.022
-      place:
-        obstacle3:
-          placement_root_height_m: 0.023596708438937644
-        obstacle4:
-          placement_root_height_m: 0.044000000365078465
-          pre_grasp_width_m: 0.05
-          release_width_m: 0.05
-          closed_grasp_width_m: 0.022
     side_place_variants:
     - tall_van
     - tall_bus
     - robodojo_gift_carton
     distinct_low_families: true
     recovery_minimum_y_m: 0.3
-    grasp_opening_clearance_m: 0.02
-    minimize_grasp_width: true
-    reach_grasp_yaw_from_m: 0.64
     center_unreserved_grid: true
     recovery_reach_yaw_families:
     - toy_vehicle
@@ -154,6 +133,7 @@ asset_pool:
             collider_contacts: false
             replace_sdf_approximation: convexDecomposition
             simplify_concave_collider: flat_foot
+            realtime_collider: false
           asset_choices: &id003
           - ../../../../../assets/objects/containers/storage_box/wide_white/parameters.yaml
           - ../../../../../assets/objects/containers/storage_box/open_rectangular/parameters.yaml
@@ -211,6 +191,7 @@ asset_pool:
             collider_contacts: false
             replace_sdf_approximation: convexDecomposition
             simplify_concave_collider: flat_foot
+            realtime_collider: false
           asset_choices: *id003
     taxi_large:
       status: not_accepted
@@ -265,6 +246,7 @@ asset_pool:
             collider_contacts: false
             replace_sdf_approximation: convexDecomposition
             simplify_concave_collider: flat_foot
+            realtime_collider: false
           asset_choices: *id003
     van_blue:
       status: not_accepted
@@ -319,6 +301,7 @@ asset_pool:
             collider_contacts: false
             replace_sdf_approximation: convexDecomposition
             simplify_concave_collider: flat_foot
+            realtime_collider: false
           asset_choices: *id003
 asset_aliases:
   current:
@@ -360,6 +343,7 @@ entities:
     collider_contacts: false
     replace_sdf_approximation: convexDecomposition
     simplify_concave_collider: flat_foot
+    realtime_collider: false
   asset_choices: *id003
 - entity_id: obstacle0
   role: movable

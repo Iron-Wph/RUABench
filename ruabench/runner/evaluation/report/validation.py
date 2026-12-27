@@ -294,6 +294,10 @@ def read_batch_attempts(output, seeds, returncode, seen_ids, attempt_number):
                 seed,
             ):
                 error = "metrics_identity_mismatch"
+            elif metrics and metrics.get("execution", {}).get(
+                "collider_pack_version"
+            ) != result.get("collider_pack_version"):
+                error = "metrics_identity_mismatch"
         score = _score(result, metrics) if error is None else None
         sim = result.get("sim_time_s")
         wall = result.get("wall_time_s")
@@ -514,6 +518,11 @@ def validate_trial_result(
             f"expected exactly 1 episode_metrics.json under {env_dir}, found {len(episode_files)}"
         )
     metrics = read_json(episode_files[0])
+    version = (metrics.get("execution") or {}).get("collider_pack_version")
+    if version != report.get("collider_pack_version"):
+        raise ValueError(
+            f"episode metrics and native report disagree on collider_pack_version: {trial}"
+        )
 
     difficulty = report.get("difficulty") or {}
     raw_scale = difficulty.get("time_scale")
@@ -636,6 +645,10 @@ def validate_completed_trial(
         method_kind=method_kind,
         layout_condition=layout_condition,
     )
+    if recorded.get("collider_pack_version") != (metrics.get("execution") or {}).get(
+        "collider_pack_version"
+    ):
+        raise ValueError(f"receipt and episode metrics disagree on collider_pack_version: {trial}")
     if recorded.get("task_log_version") in (1, 2):
         verify_task_log(trial, metrics, require_model_timing=require_model_timing)
     verify_progress_receipt(recorded, metrics, tier)
@@ -841,6 +854,11 @@ def trial_audit_row(
         "without_completion_flag": task_score.get("without_completion_flag"),
         "timing": metrics.get("timing"),
         "mode": report.get("mode"),
+        **(
+            {"collider_pack_version": report["collider_pack_version"]}
+            if "collider_pack_version" in report
+            else {}
+        ),
         "difficulty": (report.get("difficulty") or {}).get("preset"),
         "time_scale": (report.get("difficulty") or {}).get("time_scale"),
         "sim_time_s": sim_time_s,

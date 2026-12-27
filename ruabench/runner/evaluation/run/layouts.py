@@ -115,13 +115,6 @@ def git_output(repo: Path, *args: str) -> str:
     )
 
 
-def git_head_commit(repo: Path) -> str | None:
-    try:
-        return git_output(repo, "rev-parse", "HEAD")
-    except (OSError, subprocess.CalledProcessError):
-        return None
-
-
 def task_track(tasks, requested=None):
     """Use a dedicated entry, an explicit track or the task's native robot."""
     registry = get_task_registry()

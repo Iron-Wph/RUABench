@@ -1,45 +1,10 @@
 """Rescue both parcels in the original workcell while the other arm closes the faucet."""
 
 from dataclasses import replace
-from math import isfinite
-
-import numpy as np
 
 from ruabench.core.config import as_vec3
 from ruabench.core.language import instruction_template
-from ruabench.task.base import copy_state_fields
-from ruabench.task.family.reactive_control.stop_leak.task import FaucetLeakModel, FaucetLeakTask
-from ruabench.task.shared.placement import BOX_EDGES, footprint_intersects_disc
-
-_BOX_EDGE_INDICES = tuple(map(tuple, BOX_EDGES.tolist()))
-
-
-class DualFaucetLeakModel(FaucetLeakModel):
-    _copy_process_state = staticmethod(copy_state_fields)
-
-    def _pool_footprint(self, vertices, low, high):
-        array = np.asarray(vertices)
-        if array.shape != (8, 3) or array.dtype != np.float64:
-            return super()._pool_footprint(array, low, high)
-        corners = array.tolist()
-        if not all(isfinite(x) and isfinite(y) and isfinite(z) for x, y, z in corners):
-            return np.empty((0, 3))
-        # Keep the same corner and edge order, and the same strict crossing
-        # checks as the general clipper. Small boxes avoid masked array copies.
-        clipped = [corner for corner in corners if low <= corner[2] <= high]
-        for plane in (low, high):
-            if not isfinite(plane):
-                continue
-            for first, second in _BOX_EDGE_INDICES:
-                ax, ay, az = corners[first]
-                bx, by, bz = corners[second]
-                if az < plane < bz or bz < plane < az:
-                    t = (plane - az) / (bz - az)
-                    clipped.append((ax + t * (bx - ax), ay + t * (by - ay), az + t * (bz - az)))
-        return np.asarray(clipped, dtype=np.float64).reshape(-1, 3)
-
-    def _pool_contact(self, origin_xy, footprint):
-        return footprint_intersects_disc(origin_xy, footprint, self.radius)
+from ruabench.task.family.reactive_control.stop_leak.task import FaucetLeakTask
 
 
 class DualFaucetLeakTask(FaucetLeakTask):

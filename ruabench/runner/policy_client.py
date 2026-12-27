@@ -497,7 +497,9 @@ def run_policy(run, *, retain=False):
     factory = run.factory
     bridge = InteractiveBridgeGroup(len(run.seeds))
     metered = tuple(
-        i for i, config in enumerate(run.episode_configs) if run._method_kind(config) == "agent"
+        i
+        for i, config in enumerate(run.episode_configs)
+        if run.reporter.method_kind(config) == "agent"
     )
     router = PolicyWorkerRouter(len(run.seeds), factory, metered_envs=metered)
     clients = router.clients

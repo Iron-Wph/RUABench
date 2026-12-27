@@ -881,7 +881,8 @@ class ObjectVisuals:
                 )
                 ObjectVisuals._remember_visual_prim(stage, visual_inputs, target.GetParentPath())
                 clone = UsdShade.Material.Define(stage, target)
-                clone.GetPrim().GetReferences().AddInternalReference(source)
+                if source != target:
+                    clone.GetPrim().GetReferences().AddInternalReference(source)
                 shader = clone.ComputeSurfaceSource()[0]
                 if not shader or shader.GetIdAttr().Get() != "UsdPreviewSurface":
                     continue
@@ -889,11 +890,14 @@ class ObjectVisuals:
                 if opacity and opacity.Get() is not None and opacity.Get() < 0.95:
                     continue
                 diffuse = shader.GetInput("diffuseColor")
+                emissive = shader.GetInput("emissiveColor")
+                diffuse_source = diffuse.GetConnectedSource() if diffuse else None
+                emissive_source = emissive.GetConnectedSource() if emissive else None
                 ObjectVisuals._remember_visual_metadata(stage, visual_inputs, prim, "apiSchemas")
                 ObjectVisuals._remember_visual_property(
                     stage, visual_inputs, prim, "material:binding"
                 )
-                records.append((prim, material, clone, shader, diffuse.GetConnectedSource()))
+                records.append((prim, material, clone, shader, diffuse_source, emissive_source))
             if not records:
                 raise ValueError(
                     "No opaque PreviewSurface material selected for " + command.entity_id
@@ -902,16 +906,22 @@ class ObjectVisuals:
 
         color = command.color
         style = command.material_mode
-        for prim, original, clone, shader, source in records:
+        for prim, original, clone, shader, diffuse_source, emissive_source in records:
             UsdShade.MaterialBindingAPI.Apply(prim).Bind(
                 clone, UsdShade.Tokens.strongerThanDescendants
             )
-            diffuse = shader.GetInput("diffuseColor")
+            diffuse = shader.GetInput("diffuseColor") or shader.CreateInput(
+                "diffuseColor", Sdf.ValueTypeNames.Color3f
+            )
             diffuse.DisconnectSource()
+            emissive = shader.GetInput("emissiveColor") if emissive_source else None
+            if emissive:
+                emissive.DisconnectSource()
             if style == "source":
-                if source:
-                    diffuse.ConnectToSource(source[0], source[1])
-                    texture = UsdShade.Shader(source[0].GetPrim())
+                scaled_textures = set()
+                if diffuse_source:
+                    diffuse.ConnectToSource(diffuse_source[0], diffuse_source[1])
+                    texture = UsdShade.Shader(diffuse_source[0].GetPrim())
                     if texture.GetIdAttr().Get() == "UsdUVTexture":
                         ObjectVisuals._remember_visual_property(
                             stage, visual_inputs, texture.GetPrim(), "inputs:scale"
@@ -919,11 +929,27 @@ class ObjectVisuals:
                         texture.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(
                             Gf.Vec4f(*color, 1)
                         )
+                        scaled_textures.add(texture.GetPrim().GetPath())
                 else:
                     diffuse.Set(Gf.Vec3f(*color))
+                if emissive and emissive_source:
+                    emissive.ConnectToSource(emissive_source[0], emissive_source[1])
+                    texture = UsdShade.Shader(emissive_source[0].GetPrim())
+                    if (
+                        texture.GetPrim().GetPath() not in scaled_textures
+                        and texture.GetIdAttr().Get() == "UsdUVTexture"
+                    ):
+                        ObjectVisuals._remember_visual_property(
+                            stage, visual_inputs, texture.GetPrim(), "inputs:scale"
+                        )
+                        texture.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(
+                            Gf.Vec4f(*color, 1)
+                        )
                 continue
             if style == "solid":
                 diffuse.Set(Gf.Vec3f(*color))
+                if emissive:
+                    emissive.Set(Gf.Vec3f(*color))
                 continue
             mesh = prim if prim.IsA(UsdGeom.Mesh) else prim.GetParent()
             while mesh and not mesh.IsA(UsdGeom.Mesh):
@@ -966,3 +992,5 @@ class ObjectVisuals:
             texture.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("sRGB")
             texture.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
             diffuse.ConnectToSource(texture.ConnectableAPI(), "rgb")
+            if emissive:
+                emissive.ConnectToSource(texture.ConnectableAPI(), "rgb")

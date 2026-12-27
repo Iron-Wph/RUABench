@@ -291,8 +291,6 @@ overrides:
   rendering:
     settings:
       enable_translucency: false
-      carb_settings:
-        /app/useFabricSceneDelegate: false
   scene:
     kind: home
     disable_workcell_decor_colliders: true

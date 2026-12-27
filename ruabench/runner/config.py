@@ -10,7 +10,6 @@ from functools import cached_property
 from math import isfinite
 from pathlib import Path
 from random import Random
-from typing import TYPE_CHECKING
 
 import numpy as np
 import yaml
@@ -18,9 +17,6 @@ from omegaconf import DictConfig, ListConfig, OmegaConf
 
 from ruabench.core import config as core_config
 from ruabench.core.config import get_task_declarations, get_task_registry
-
-if TYPE_CHECKING:
-    from ruabench.env.world import IsaacWorld as IsaacWorld
 
 _registry = get_task_registry()
 TASK_IDS = _registry.TASK_IDS
@@ -124,22 +120,6 @@ class RunConfig:
     def camera_steps(self) -> int:
         return self.physics_hz // self.camera_hz
 
-    @classmethod
-    def from_config(cls, config, world) -> RunConfig:
-        return cls(
-            physics_hz=world.simulation.physics_hz,
-            initial_settle_s=world.simulation.get("initial_settle_s", 1.0),
-            camera_hz=world.camera.frequency_hz,
-            control_hz=config.control_hz,
-            max_lag_s=config.max_lag_s,
-            realtime_overrun_grace_s=config.get("realtime_overrun_grace_s", 0.25),
-            max_sim_time_s=config.max_sim_time_s,
-            max_env_steps=config.get("max_env_steps"),
-            mode=RunMode(config.mode),
-            time_scale=config.get("time_scale", 1.0),
-            difficulty=config.get("difficulty"),
-        )
-
 
 def resolve_step_budget(layers, physics_hz):
     """Last explicit budget wins; seconds remain accepted for older configs."""
@@ -214,8 +194,12 @@ class EpisodeConfig:
             episode_seed=seed,
             background_seed=self.environment.rendering.background.seed,
             background_texture=self.environment.rendering.background.texture,
+            collider_pack_version=self.run.get("collider_pack_version"),
         )
-        run = OmegaConf.merge(self.run, {"seed": seed, "seeds": [seed], "num_envs": 1})
+        changes = {"seed": seed, "seeds": [seed], "num_envs": 1}
+        if self.run.mode == "realtime":
+            changes["collider_pack_version"] = sampled.run.collider_pack_version
+        run = OmegaConf.merge(self.run, changes)
         OmegaConf.set_struct(run, True)
         OmegaConf.set_readonly(run, True)
         return replace(sampled, run=run)
@@ -327,11 +311,12 @@ def _finalize_resolved_episode(
     validate_recording: bool = True,
     require_contact_sensor: bool = False,
 ):
+    from ruabench.env.world import IsaacWorld
     from ruabench.runner.evaluation.metrics.usage import resolve_method_kind
 
     _validate_policy(policy, run, env)
     resolve_method_kind(run.get("evaluation_method_kind"), factory=policy.factory)
-    _isaac_world().validate_config(env, run, task_config)
+    IsaacWorld.validate_config(env, run, task_config)
     if validate_recording:
         core_config.validate_recording(env.camera)
     if require_contact_sensor and not env.simulation.contact_sensor:
@@ -358,17 +343,25 @@ def resolve_episode(
     first_run.num_envs, first_run.seeds = 1, [config.run.seed]
     OmegaConf.set_struct(first_run, True)
     OmegaConf.set_readonly(first_run, True)
-    environments = (replace(config, run=first_run),) + tuple(
-        _resolve_episode(
+    environments = [replace(config, run=first_run)]
+    version = config.run.get("collider_pack_version")
+    for seed in config.run.seeds[1:]:
+        episode = _resolve_episode(
             args,
             parallel=True,
             episode_seed=seed,
             background_texture=config.environment.rendering.background.texture,
             background_seed=config.run.seed,
+            collider_pack_version=version,
         )
-        for seed in config.run.seeds[1:]
-    )
-    return replace(config, environments=environments)
+        environments.append(episode)
+        version = version or episode.run.get("collider_pack_version")
+    # The first seed can have no selected colliders even when a later seed uses a pack.
+    if version and not config.run.get("collider_pack_version"):
+        config = replace(
+            config, run=OmegaConf.merge(config.run, {"collider_pack_version": version})
+        )
+    return replace(config, environments=tuple(environments))
 
 
 def _validate_policy(policy, run, env):
@@ -708,14 +701,33 @@ def _arm_models(layer):
     }
 
 
+def _remove_realtime_selections(value):
+    """Keep offline recipes and sampled layouts identical to the original declarations."""
+    if isinstance(value, dict):
+        value.pop("realtime_collider", None)
+        value.pop("realtime_asset_path", None)
+        for child in value.values():
+            _remove_realtime_selections(child)
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            _remove_realtime_selections(child)
+
+
 def _resolve_episode(
-    args: dict, *, parallel=False, episode_seed=None, background_seed=None, background_texture=None
+    args: dict,
+    *,
+    parallel=False,
+    episode_seed=None,
+    background_seed=None,
+    background_texture=None,
+    collider_pack_version=None,
 ) -> EpisodeConfig:
     from ruabench.core.config import keys, read_document
     from ruabench.env import robot
     from ruabench.env.camera import CameraUtils
     from ruabench.env.scene.assets import expand_entity
     from ruabench.env.scene.scene_manager import resolve_scene_assets
+    from ruabench.env.world import IsaacWorld
 
     load_group = core_config.group_loader()
 
@@ -1024,6 +1036,11 @@ def _resolve_episode(
     from ruabench.env.scene.scene_manager import sample_appearance, sample_background
 
     objects.scene = resolve_scene_assets(objects.scene, sources=sources)
+    if objects.runtime.mode == "offline":
+        _remove_realtime_selections(definition)
+        for item in objects.scene.get("imports", ()):
+            item.pop("realtime_collider", None)
+            item.pop("realtime_asset_path", None)
     room = objects.scene.get("room") or {}
     scene_pools = objects.rendering.appearance.pop("scene_pools", {})
     pools = OmegaConf.merge(
@@ -1071,7 +1088,7 @@ def _resolve_episode(
     run_config, policy_config = objects.runtime, objects.policy
     if run_config.parallel_physics_threads < 2:
         raise ValueError("runtime.parallel_physics_threads must be at least 2")
-    env_config = _isaac_world().compose_config(objects, run_config.output)
+    env_config = IsaacWorld.compose_config(objects, run_config.output)
     task = {
         "parameters": definition.get("parameters", {}),
         "randomization": definition.get("randomization", {}),
@@ -1103,6 +1120,10 @@ def _resolve_episode(
             jitter[index] = args[name]
             params["pickup_jitter_m"] = jitter
             task["randomization"]["pickup_jitter_m"] = jitter
+    if "_realtime_colliders" in params:
+        raise ValueError("_realtime_colliders is derived from run.mode")
+    if run_config.mode == "realtime":
+        params["_realtime_colliders"] = True
     params["timeout_s"] = run_config.max_sim_time_s
     params["_random_state"] = {"seed": run_config.seed, "state": rng.getstate()}
     task_config = OmegaConf.create(params)
@@ -1112,7 +1133,17 @@ def _resolve_episode(
     entities = task_instance.scene_spec().entities
     from ruabench.env.scene.assets import AssetResolver
 
-    AssetResolver().validate(entities)
+    resolver = AssetResolver()
+    resolver.validate(entities)
+    if run_config.mode == "realtime":
+        from ruabench.env.scene.assets.realtime_colliders import validate_realtime_colliders
+
+        run_config.collider_pack_version = validate_realtime_colliders(
+            entities,
+            resolver,
+            env_config.scene.get("imports", ()),
+            pack_version=collider_pack_version,
+        )
     _finalize_resolved_episode(
         run_config,
         env_config,
@@ -1135,16 +1166,3 @@ def _resolve_episode(
 
 
 core_config.register_episode_resolver(resolve_episode)
-
-
-def _isaac_world():
-    return globals().get("IsaacWorld") or __getattr__("IsaacWorld")
-
-
-def __getattr__(name: str):
-    if name == "IsaacWorld":
-        from ruabench.env.world import IsaacWorld
-
-        globals()["IsaacWorld"] = IsaacWorld
-        return IsaacWorld
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -14,7 +14,6 @@ parameters:
     containment_tolerance_m: 0.001
   belt_speed_m_s: 0.022
   numbered_parcels: true
-  timed_parcel_intercept: true
   parcel_asset_family: items/numbered_parcel
   parcel_count_range:
   - 3

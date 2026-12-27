@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from ruabench.runner.evaluation.metrics.episode_metrics import write_json_atomic
+from ruabench.core.io import write_json_atomic
 from ruabench.runner.evaluation.metrics.usage import (
     imported_usage,
     resolve_method_kind,
@@ -749,6 +749,11 @@ def summarize_results(
         "incomplete_trials": incomplete_trials,
         "missing_trials": missing_trials,
     }
+    versions = {v for r in trial_records if (v := r.get("collider_pack_version")) is not None}
+    if len(versions) > 1:
+        raise ValueError(f"different collider_pack_version values in one tier: {sorted(versions)}")
+    if versions and all("collider_pack_version" in r for r in trial_records):
+        report["scope"]["collider_pack_version"] = versions.pop()
     report["trial_records"] = trial_records
     tier_root.mkdir(parents=True, exist_ok=True)
     summary_path = tier_root / summary_filename

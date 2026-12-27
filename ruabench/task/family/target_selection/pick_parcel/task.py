@@ -20,14 +20,7 @@ from ruabench.task.shared.sampling import uniform as uniform
 from ruabench.task.shared.scoring import weighted_score
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
-__all__ = [
-    "ConveyorPickTask",
-    "ROOT",
-    "build",
-    "cavity_contains",
-    "retention",
-    "sample",
-]
+__all__ = ["build", "retention", "sample"]
 
 
 class ConveyorPickTask(BaseTask):
@@ -44,7 +37,6 @@ class ConveyorPickTask(BaseTask):
         (
             "numbered_parcels",
             "receiver_cavity",
-            "timed_parcel_intercept",
             "parcel_asset_family",
             "parcel_count_range",
             "background_styles",

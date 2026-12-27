@@ -6,7 +6,6 @@ import os
 from functools import partial
 from uuid import uuid4
 
-from ruabench.core.task_contract import task_contract
 from ruabench.env.planner.arm_actions import ArmActions
 
 
@@ -315,10 +314,7 @@ def build_action_controllers(self, *, emit=None):
         multiple_arms = len(robots) > 1
         skip_ik = (
             not multiple_arms
-            and os.environ.get(
-                "RUABENCH_SKIP_UNUSED_IK", os.environ.get("RUABENCH_EXP_SKIP_UNUSED_IK", "1")
-            )
-            != "0"
+            and os.environ.get("RUABENCH_SKIP_UNUSED_IK", "1") != "0"
             and vla
             and getattr(self, "action_mode", None) == "joint_abs"
         )
@@ -394,16 +390,16 @@ def _update_controls(self, dt, *, physics_dt=None, substeps=1):
     for slot in self.slots:
         slot.substep_wrenches = ()
         if slot.active:
-            contract = task_contract(slot.task)
-            update = contract.update_from_snapshot
+            task = slot.task
+            update = task.update_from_snapshot
             if update is None:
-                update = slot.task.update
-            slot.task._ruabench_decimated_substeps = substeps
+                update = task.update
+            task._ruabench_decimated_substeps = substeps
             try:
                 commands = update(slot.state, dt)
             finally:
-                slot.task._ruabench_decimated_substeps = 1
-            has_hook = contract.step_substep_forces is not None
+                task._ruabench_decimated_substeps = 1
+            has_hook = task.step_substep_forces is not None
             if substeps > 1 and has_hook and commands:
                 filtered = tuple(cmd for cmd in commands if not isinstance(cmd, BodyWrenchCommand))
                 if filtered:

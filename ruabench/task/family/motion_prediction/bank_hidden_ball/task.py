@@ -13,7 +13,7 @@ from ruabench.task.family.motion_prediction.bank_ball.task import ReboundTask
 from ruabench.task.family.target_selection.find_ball.task import Task as CupSearchTask
 from ruabench.task.shared.background_clutter import entity_bounds
 from ruabench.task.shared.composition import merge_scene, source_config
-from ruabench.task.shared.predicates import supported
+from ruabench.task.shared.predicates import finite_body, released_from_robot, supported
 from ruabench.task.shared.scoring import score_subtasks
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.wire_basket import basket_supports_ball
@@ -344,53 +344,8 @@ class CupBounceTask(ReboundTask):
         self._last_observe = None
         self._substep_eval_time = None
 
-    @staticmethod
-    def _finite_body(body):
-        pos = body.get("position")
-        vel = body.get("velocity")
-        rot = body.get("rotation")
-        if pos is None or vel is None or rot is None:
-            return False
-        if isinstance(pos, np.ndarray) and pos.shape != (3,):
-            return False
-        if isinstance(vel, np.ndarray) and vel.shape != (3,):
-            return False
-        if isinstance(rot, np.ndarray) and rot.shape != (3, 3):
-            return False
-        try:
-            if len(pos) != 3 or len(vel) != 3 or len(rot) != 3:
-                return False
-            if not (
-                isfinite(pos[0])
-                and isfinite(pos[1])
-                and isfinite(pos[2])
-                and isfinite(vel[0])
-                and isfinite(vel[1])
-                and isfinite(vel[2])
-            ):
-                return False
-            r0, r1, r2 = rot[0], rot[1], rot[2]
-            return (
-                len(r0) == 3
-                and len(r1) == 3
-                and len(r2) == 3
-                and isfinite(r0[0])
-                and isfinite(r0[1])
-                and isfinite(r0[2])
-                and isfinite(r1[0])
-                and isfinite(r1[1])
-                and isfinite(r1[2])
-                and isfinite(r2[0])
-                and isfinite(r2[1])
-                and isfinite(r2[2])
-            )
-        except (TypeError, ValueError):
-            return False
-
-    @staticmethod
-    def _released(body):
-        force = (body.get("contact_force_n") or {}).get("robot_n", float("nan"))
-        return body.get("grasped") is False and isfinite(force) and 0 <= force < 0.05
+    _finite_body = staticmethod(finite_body)
+    _released = staticmethod(released_from_robot)
 
     @staticmethod
     def _upward(body, support):

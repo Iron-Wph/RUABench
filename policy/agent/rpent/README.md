@@ -21,7 +21,7 @@ policy/agent/rpent/
     flat_actions.py         # flat action vector layout and native chunk conversion
     evaluation.py           # episode_metrics.json writer for unified suite summaries
     probe.py                # no-LLM acceptance CLI
-    trace_compat.py         # post-episode trace import and audit CLI
+    trace_compat.py         # post-episode trace import
     environment/
       env_client.py         # RPC client
       runtime.py            # owned subprocess startup/shutdown
@@ -355,7 +355,7 @@ Start a **new** environment process/output for each attempt, then:
 ```bash
 rpent --robot ruabench_panda_gripper --env-endpoint http://127.0.0.1:8785 \
   --planner api --model PROVIDER:MODEL \
-  --output-dir outputs/rpent-agent --max-turns 100 --planner-timeout-s 4800
+  --output-dir outputs/rpent-agent --max-turns 1000 --planner-timeout-s 4800
 ```
 
 Configure the selected model's credentials through official RPent settings.
@@ -387,28 +387,18 @@ The Codex backend can use its existing local login/configuration:
 ```bash
 rpent --robot ruabench_panda_gripper --env-endpoint http://127.0.0.1:8785 \
   --planner codex --reasoning-effort low \
-  --output-dir outputs/rpent-codex --max-turns 100 --planner-timeout-s 4800 --record-trajectory
+  --output-dir outputs/rpent-codex --max-turns 1000 --planner-timeout-s 4800 --record-trajectory
 ```
 
 Select a reasoning setting supported by your configured model.
 
-## Trace audit helper
+## Post-episode trace import
 
-RUABench includes `trace_compat.py` to validate and link captured planner/tool
-traces during Toolkit cleanup after an episode ends (never in the physics or
-tool-action loop), without modifying RPent core or original trace files.
-Trace capture quality does not override native task success or runtime validity.
-
-Existing recordings can be audited offline without a model call or simulator:
-
-```bash
-python -m robots._ruabench_common.trace_compat \
-  --trajectory /path/to/run/trajectories/TASK_ID \
-  --output /path/to/correlation-audit.json
-```
-
-This command reads the recorded trajectory and writes a separate correlation
-audit file outside the source trajectory.
+After the episode ends, the toolkit calls `trace_compat.py` during cleanup.
+If the trajectory contains a `codex/` directory, the importer links captured
+planner and tool calls and writes `codex-compat.json` in the trajectory
+directory. The original trace files stay unchanged. Import errors do not
+affect native task success or runtime validity.
 
 ## Coordinate and timing contracts
 
@@ -550,10 +540,11 @@ any pause from this implementation.
 `waited_s` measures simulation time from the server's acceptance of the wait.
 It is null when the connected server predates duration reporting.
 
-Full-task Planner defaults are 100 turns and a 4800-second wall-clock cap; both
-can be explicitly overridden (for example via `--planner-timeout-s`). They do not
-extend the task's native simulated time limit. Keep these budgets and the
-model/reasoning setting identical in a paired offline/realtime comparison.
+The full-task planner defaults to 1,000 turns and a 4,800-second wall-clock
+limit. Use `--max-turns` and `--planner-timeout-s` to override these budgets.
+Neither setting extends the task's simulated time limit. For paired offline
+and realtime runs, keep both budgets, the model and the reasoning effort
+identical.
 CLI/SDK model-specific limits still apply.
 
 Motion tools use the full-path sampling contract above, with at most 25 path

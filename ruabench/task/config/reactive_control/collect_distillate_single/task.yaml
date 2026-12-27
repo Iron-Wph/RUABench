@@ -3,7 +3,6 @@ defaults:
   realtime_rendering: rendering/realtime_single.yaml
   scene: ../../../../../assets/scenes/workcells/distillation_shutdown/scene.yaml
 parameters:
-  distillation_shutdown: true
   process_visuals: true
   visual_hz: 10
   required_dwell_s: 0.7

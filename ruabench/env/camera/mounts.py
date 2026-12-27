@@ -1,6 +1,7 @@
 """Wrist view naming, mount overrides, and camera coordinate transforms."""
 
 import math
+from collections.abc import Mapping
 
 import numpy as np
 from omegaconf import OmegaConf
@@ -201,11 +202,6 @@ class CameraMounts:
                 return True
         return False
 
-    @staticmethod
-    def wrist_pose_groups(parent_poses):
-        """Normalize a legacy single-arm pose batch or a named set of batches."""
-        return parent_poses if isinstance(parent_poses, dict) else {"wrist": parent_poses}
-
 
 class WristCameraMounts:
     """Apply physical mounts to the live and exported camera views."""
@@ -216,9 +212,11 @@ class WristCameraMounts:
         """Mount every wrist on its own measured link snapshot in the same frame."""
         if self.wrist_camera is None:
             return
+        if not isinstance(parent_poses, Mapping):
+            raise TypeError("parent_poses must be a mapping from wrist views to pose batches")
         import torch
 
-        groups = self.mounts.wrist_pose_groups(parent_poses)
+        groups = parent_poses
         expected = self.mounts.wrist_views(self.config)
         if set(groups) != set(expected):
             raise ValueError("one measured parent pose group is required for every wrist view")
@@ -251,11 +249,13 @@ class WristCameraMounts:
         """Publish each physical mount in source USD before exporting the visual replica."""
         if not self.wrist_enabled:
             return
+        if not isinstance(parent_poses, Mapping):
+            raise TypeError("parent_poses must be a mapping from wrist views to pose batches")
         import omni.usd
         from pxr import Gf, UsdGeom
 
         stage = omni.usd.get_context().get_stage()
-        groups = self.mounts.wrist_pose_groups(parent_poses)
+        groups = parent_poses
         for view, parents in groups.items():
             mount = self.mounts.wrist_mount(self.config, view)
             positions, orientations = self.mounts.mounted_poses(

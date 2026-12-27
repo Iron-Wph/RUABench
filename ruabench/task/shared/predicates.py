@@ -4,7 +4,8 @@ from math import dist, isfinite, sqrt
 import numpy as np
 
 __all__ = [
-    "Goal",
+    "finite_body",
+    "released_from_robot",
     "placed",
     "speed",
     "supported",
@@ -55,18 +56,26 @@ def hand_release_ready(robot, *, panda_width_m=0.075):
     return robot.get("release_ready") is True
 
 
-def placed(item, target) -> bool:
+def placed(item, target, *, wall_height=None) -> bool:
     p = item["position"]
     extent = item.get("extents", item["half_size"])
     center = target["position"]
     half = target["half_size"]
     inside = all(abs(p[i] - center[i]) + extent[i] <= half[i] + 0.003 for i in (0, 1))
-    supported = target["floor_z"] - 0.006 <= p[2] - extent[2] <= target["floor_z"] + 0.009
+    bottom = p[2] - extent[2]
+    if wall_height is None:
+        supported = target["floor_z"] - 0.006 <= bottom <= target["floor_z"] + 0.009
+    else:
+        # Basket wall height is measured from the asset origin, not the floor.
+        rim_z = center[2] + wall_height
+        supported = bottom >= target["floor_z"] - 0.006 and p[2] + extent[2] <= rim_z + 0.003
     relative_speed = sqrt(
         sum((a - b) ** 2 for a, b in zip(item["velocity"], target.get("velocity", (0, 0, 0))))
     )
     contact = item.get("contact_force_n")
     released = not item["grasped"]
+    if wall_height is not None and contact is None:
+        return False
     if contact is not None:
         supported = supported and contact["net_contact_n"] > 0.15
         released = released and max_hand_contact_n(contact) < 0.1
@@ -105,3 +114,53 @@ def supported(state, object_id, target_id, *, radius=0.055, height=0.14):
         and max_hand_contact_n(obj.get("contact_force_peak_n")) < 0.08
         and speed(obj) < 0.025
     )
+
+
+def finite_body(body):
+    """Require finite position, velocity and a 3x3 rotation matrix."""
+    pos = body.get("position")
+    vel = body.get("velocity")
+    rot = body.get("rotation")
+    if pos is None or vel is None or rot is None:
+        return False
+    if isinstance(pos, np.ndarray) and pos.shape != (3,):
+        return False
+    if isinstance(vel, np.ndarray) and vel.shape != (3,):
+        return False
+    if isinstance(rot, np.ndarray) and rot.shape != (3, 3):
+        return False
+    try:
+        if len(pos) != 3 or len(vel) != 3 or len(rot) != 3:
+            return False
+        if not (
+            isfinite(pos[0])
+            and isfinite(pos[1])
+            and isfinite(pos[2])
+            and isfinite(vel[0])
+            and isfinite(vel[1])
+            and isfinite(vel[2])
+        ):
+            return False
+        r0, r1, r2 = rot[0], rot[1], rot[2]
+        return (
+            len(r0) == 3
+            and len(r1) == 3
+            and len(r2) == 3
+            and isfinite(r0[0])
+            and isfinite(r0[1])
+            and isfinite(r0[2])
+            and isfinite(r1[0])
+            and isfinite(r1[1])
+            and isfinite(r1[2])
+            and isfinite(r2[0])
+            and isfinite(r2[1])
+            and isfinite(r2[2])
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def released_from_robot(body):
+    """Require an explicit release and a measured robot force below 0.05 N."""
+    force = (body.get("contact_force_n") or {}).get("robot_n", float("nan"))
+    return body.get("grasped") is False and isfinite(force) and 0 <= force < 0.05

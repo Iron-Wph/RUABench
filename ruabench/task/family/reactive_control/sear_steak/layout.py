@@ -150,7 +150,7 @@ def prepare_tabletop_distractors(declaration, owner, sources=None):
         keys(
             entry,
             {"asset", "local_bounds_m", "orientation_wxyz"},
-            {"asset", "local_bounds_m", "orientation_wxyz"},
+            {"realtime_collider"},
             "distractor asset",
         )
         tabletop_box(entry["local_bounds_m"])
@@ -177,6 +177,8 @@ def prepare_tabletop_distractors(declaration, owner, sources=None):
             read_document,
             sources,
         )
+        if "realtime_collider" in entry:
+            entity["parameters"]["realtime_collider"] = entry["realtime_collider"]
         rigid_props = dict(entity["parameters"].get("rigid_properties") or {})
         rigid_props["enable_ccd"] = False
         entity["parameters"]["rigid_properties"] = rigid_props

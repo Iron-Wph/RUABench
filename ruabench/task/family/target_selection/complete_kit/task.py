@@ -26,6 +26,14 @@ from ruabench.core.language import instruction_template
 from ruabench.core.types import Pose
 from ruabench.env.scene.scene_types import VisualCommand
 from ruabench.task.base import ContinuousTask, TaskResult, TaskStatus
+from ruabench.task.shared.domain.kitting import (
+    any_robot_contact,
+    confirmed_grasp,
+    frozen_entity,
+    frozen_point,
+    relative_speed,
+)
+from ruabench.task.shared.dwell import duration_reached
 from ruabench.task.shared.placement import relative_quaternion_transform
 from ruabench.task.shared.scoring import measured_progress
 from ruabench.task.shared.scoring.score_window import ScoreWindow
@@ -42,66 +50,6 @@ HACKING_FAILURES = frozenset(
 )
 
 
-def pose(entity):
-    return Pose(tuple(entity["position"]), tuple(entity.get("orientation_wxyz", (1, 0, 0, 0))))
-
-
-def speed(entity):
-    return sqrt(sum(v * v for v in entity["velocity"]))
-
-
-def relative_speed(entity, reference):
-    return sqrt(sum((a - b) ** 2 for a, b in zip(entity["velocity"], reference["velocity"])))
-
-
-def finger_force(entity):
-    forces = entity.get("contact_force_n") or {}
-    return max(forces.get("left_finger_n", 0.0), forces.get("right_finger_n", 0.0))
-
-
-def robot_contact_force(entity):
-    forces = entity.get("contact_force_n") or {}
-    return max(
-        forces.get("left_finger_n", 0.0),
-        forces.get("right_finger_n", 0.0),
-        forces.get("robot_n", 0.0),
-    )
-
-
-def confirmed_grasp(entity):
-    """A gripper is actively grasping or pinching this object with finger contact."""
-    return bool(entity.get("grasped", False)) or finger_force(entity) > 0.1
-
-
-def any_robot_contact(entity):
-    """Any gripper finger or robot link is contacting this object right now."""
-    return bool(entity.get("grasped", False)) or robot_contact_force(entity) > 0.1
-
-
-touched = any_robot_contact
-
-
-def _frozen_point(value):
-    return None if value is None else tuple(float(v) for v in value)
-
-
-def _frozen_entity(row):
-    """Copy only the immutable scoring inputs out of one substep row."""
-    return MappingProxyType(
-        {
-            "position": tuple(float(v) for v in row["position"]),
-            "orientation_wxyz": tuple(
-                float(v) for v in row.get("orientation_wxyz", (1.0, 0.0, 0.0, 0.0))
-            ),
-            "velocity": tuple(float(v) for v in row.get("velocity", (0.0, 0.0, 0.0))),
-            "half_size": tuple(float(v) for v in row.get("half_size", (0.0, 0.0, 0.0))),
-            "grasped": bool(row.get("grasped", False)),
-            "contact_force_n": MappingProxyType(dict(row.get("contact_force_n") or {})),
-            "support_contact_n": MappingProxyType(dict(row.get("support_contact_n") or {})),
-        }
-    )
-
-
 def complement(kind, size):
     return ("washer" if kind == "screw" else "screw"), size
 
@@ -111,14 +59,11 @@ class KitCompleteTask(ContinuousTask):
     instruction = instruction_template("B-KIT-COMPLETE-01")
     config_fields = ContinuousTask.config_fields | frozenset(
         {
-            "support_arm",
-            "pick_arm",
             "kit_part_id",
             "spare_ids",
             "box_id",
             "lid_id",
             "kit_slot_box_m",
-            "fill_slot_box_m",
             "spare_slots_m",
             "table_height_m",
             "interior_half_size_m",
@@ -126,19 +71,15 @@ class KitCompleteTask(ContinuousTask):
             "rim_height_m",
             "lid_open_angle_rad",
             "lid_closed_angle_rad",
-            "lid_follow_lookahead_s",
             "reveal_dwell_s",
             "spare_move_tolerance_m",
             "settled_speed_m_s",
             "lost_height_m",
             "window_s",
-            "place_clearance_m",
-            "place_clearance_by_kind_m",
             "belt_speed_m_s",
             "conveyor_id",
             "reach_y_m",
             "minimum_travel_m",
-            "require_lid_support",
         }
     )
 
@@ -147,8 +88,6 @@ class KitCompleteTask(ContinuousTask):
     def validate_config(self):
         super().validate_config()
         c = self.config
-        if not c.support_arm or not c.pick_arm or c.support_arm == c.pick_arm:
-            raise ValueError("lid support and part pick require distinct named arms")
         for name in (
             "table_height_m",
             "floor_height_m",
@@ -158,7 +97,6 @@ class KitCompleteTask(ContinuousTask):
             "spare_move_tolerance_m",
             "settled_speed_m_s",
             "lost_height_m",
-            "place_clearance_m",
         ):
             try:
                 as_float(c[name], name, positive=True)
@@ -176,32 +114,8 @@ class KitCompleteTask(ContinuousTask):
             raise ValueError(
                 "lid_closed_angle_rad must be positive, finite and below lid_open_angle_rad"
             )
-        lookahead = c.get("lid_follow_lookahead_s", 0.0)
-        if (
-            (
-                not isinstance(lookahead, (int, float, np.integer, np.floating))
-                or isinstance(lookahead, (bool, np.bool_))
-            )
-            or not isfinite(lookahead)
-            or lookahead < 0
-        ):
-            raise ValueError("lid_follow_lookahead_s must be finite and nonnegative")
         if c.rim_height_m <= c.floor_height_m:
             raise ValueError("box rim must be above the box floor")
-        clearances = c.get("place_clearance_by_kind_m", {})
-        if not hasattr(clearances, "items") or any(
-            kind not in KINDS
-            or (
-                not isinstance(value, (int, float, np.integer, np.floating))
-                or isinstance(value, (bool, np.bool_))
-            )
-            or not isfinite(value)
-            or value <= 0
-            for kind, value in clearances.items()
-        ):
-            raise ValueError(
-                "place_clearance_by_kind_m needs positive finite values for known kinds"
-            )
         window = c.get("window_s")
         if window is not None and (
             (
@@ -214,7 +128,6 @@ class KitCompleteTask(ContinuousTask):
             raise ValueError("window_s must be positive and finite when set")
         for name, length in (
             ("kit_slot_box_m", 2),
-            ("fill_slot_box_m", 2),
             ("interior_half_size_m", 2),
         ):
             values = c[name]
@@ -609,7 +522,9 @@ class KitCompleteTask(ContinuousTask):
             if supported
             else (now if self.unsupported_since is None else self.unsupported_since)
         )
-        if self.unsupported_since is not None and now - self.unsupported_since >= 0.8 - 1e-9:
+        if self.unsupported_since is not None and duration_reached(
+            now - self.unsupported_since, 0.8
+        ):
             self._record_failure("box_left_conveyor")
 
     def _substep_guards_ok(self, pos, *, scene=None, dt=0.0, parts=None):
@@ -696,11 +611,11 @@ class KitCompleteTask(ContinuousTask):
         if self.process["failure"] or self._terminal_result is not None:
             return None
         c = self.config
-        pos = _frozen_point(
+        pos = frozen_point(
             substep_local_position(scene, self._moving_box, dt) if self._moving_box else None
         )
         parts = {
-            name: _frozen_point(substep_local_position(scene, name, dt))
+            name: frozen_point(substep_local_position(scene, name, dt))
             for name in self._monitored_parts
         }
         # At 200 Hz update consumes a pose one step later, so the last pose in
@@ -713,7 +628,7 @@ class KitCompleteTask(ContinuousTask):
             return (now, pos, parts, None, angle)
         names = (c.box_id, c.lid_id, *self._monitored_parts)
         rows = scene.read_substep_state(names, dt, now)["entities"]
-        frozen = {name: _frozen_entity(rows[name]) for name in names}
+        frozen = {name: frozen_entity(rows[name]) for name in names}
         if angle is None:
             angle = self._live_lid_angle(scene.get(c.lid_id), dt)
         return (now, pos, parts, MappingProxyType(frozen), angle)
@@ -792,7 +707,7 @@ class KitCompleteTask(ContinuousTask):
             self._last_lid_break_s = None
         else:
             p["open_s"] = p["open_s"] + dt if open_now else 0.0
-        if p["open_s"] >= c.reveal_dwell_s - 1e-9:
+        if duration_reached(p["open_s"], c.reveal_dwell_s):
             p.update(revealed=True, stage="revealed")
 
     def _score_parts(self, entities, angle, supported, now):
@@ -839,9 +754,8 @@ class KitCompleteTask(ContinuousTask):
             # that same sample (the contact only affects the next update).
             # Lock that first terminal before recomputing readiness so a touch
             # later inside this 20 Hz batch cannot erase it.
-            if (
-                self.success_since is not None
-                and now - self.success_since >= c.required_dwell_s - 1e-9
+            if self.success_since is not None and duration_reached(
+                now - self.success_since, c.required_dwell_s
             ):
                 self._terminal_result = (
                     TaskStatus.SUCCESS,
@@ -934,9 +848,8 @@ class KitCompleteTask(ContinuousTask):
         )
         if p["failure"]:
             return TaskResult(TaskStatus.FAILURE, p["failure"], metrics)
-        if (
-            self.success_since is not None
-            and state["sim_time_s"] - self.success_since >= self.config.required_dwell_s - 1e-9
+        if self.success_since is not None and duration_reached(
+            state["sim_time_s"] - self.success_since, self.config.required_dwell_s
         ):
             self._terminal_result = (
                 TaskStatus.SUCCESS,

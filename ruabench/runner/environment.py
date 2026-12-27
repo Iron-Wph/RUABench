@@ -16,27 +16,22 @@ from uuid import uuid4
 import numpy as np
 
 from ruabench.core.language import episode_instruction, sample_episode_language, task_language
-from ruabench.core.task_contract import TaskResult, TaskStatus, task_contract
 from ruabench.env.observation import (
     VK_ERROR_NOT_PERMITTED_EXT as VK_ERROR_NOT_PERMITTED_EXT,
 )
 from ruabench.env.observation import local_prim_path, state_json
 from ruabench.env.planner.arm_actions import pending_chunk_ids
+from ruabench.env.scene.assets import collider_policy_for_mode
 from ruabench.env.task_env import TaskEnv, TaskSlot
 from ruabench.runner import parallel as _parallel_helpers
 from ruabench.runner.config import offline_vla
 from ruabench.runner.evaluation.metrics.episode_metrics import EpisodeMetrics
-from ruabench.runner.parallel import environment_worker
 from ruabench.runner.peer_activity import announce_host_end, host_activity
 from ruabench.runner.recording.episode_recording import EpisodeRecordingController
-from ruabench.runner.recording.reporting import (
-    EpisodeReporter,
-    publish_eval_layout,
-    result_at_task_deadline,
-    video_reports,
-)
+from ruabench.runner.recording.reporting import EpisodeReporter
 from ruabench.runner.recording.writers import EpisodeRecorder
 from ruabench.runner.rollout import RealtimeGuard, RolloutRunner, sync_epoch_barrier
+from ruabench.task.base import TaskResult, TaskStatus
 
 # Retain module-level helpers used by existing environment callers.
 _state_json = state_json
@@ -199,7 +194,7 @@ class RemoteEnvironmentClient:
         self.action_mode = action_mode
         self.command_bridge = None
         self._remote_client = _parallel_helpers.RemoteEnvClient.spawn(
-            worker=_environment_worker,
+            worker=_parallel_helpers.environment_worker,
             args=(config, action_mode, source_factory),
             name="RUABenchEnvironment",
             parent_pid=os.getpid(),
@@ -274,7 +269,6 @@ class RUABenchEnvironment(TaskEnv):
     _iterator = None
     _realtime_guard = None
     infrastructure_reason = None
-    _epoch = None
     clock = None
 
     def __new__(
@@ -286,9 +280,8 @@ class RUABenchEnvironment(TaskEnv):
         command_bridge=None,
         action_mode="joint_abs",
     ):
-        # Allow bare RUABenchEnvironment.__new__(RUABenchEnvironment) in unit tests without spawning.
-        if session is None and config is None:
-            return super().__new__(cls)
+        if config is None and session is None:
+            raise TypeError("RUABenchEnvironment requires a configuration")
         if config is None:
             config, session = session, None
         if session is None:
@@ -301,41 +294,12 @@ class RUABenchEnvironment(TaskEnv):
         return super().__new__(cls)
 
     @property
-    def recorder(self) -> EpisodeRecordingController:
-        collaborator = self.__dict__.get("_recorder")
-        if collaborator is None:
-            collaborator = EpisodeRecordingController(self)
-            self.__dict__["_recorder"] = collaborator
-        return collaborator
-
-    @property
-    def reporter(self) -> EpisodeReporter:
-        collaborator = self.__dict__.get("_reporter")
-        if collaborator is None:
-            collaborator = EpisodeReporter(self)
-            self.__dict__["_reporter"] = collaborator
-        return collaborator
-
-    @property
-    def rollout_runner(self) -> RolloutRunner:
-        collaborator = self.__dict__.get("_rollout_runner")
-        if collaborator is None:
-            collaborator = RolloutRunner(self)
-            self.__dict__["_rollout_runner"] = collaborator
-        return collaborator
-
-    @property
     def epoch(self):
-        clock = self.__dict__.get("clock")
-        return clock.epoch if clock is not None else self.__dict__.get("_epoch")
+        return self.clock.epoch
 
     @epoch.setter
     def epoch(self, value):
-        clock = self.__dict__.get("clock")
-        if clock is not None:
-            clock.epoch = value
-        else:
-            self._epoch = value
+        self.clock.epoch = value
 
     def __enter__(self):
         return self
@@ -365,12 +329,18 @@ class RUABenchEnvironment(TaskEnv):
         self._initialized = False
         self._closed = False
         self._iterator = None
+        self.collider_policy = collider_policy_for_mode(
+            config.run.mode,
+            pack_version=getattr(config.run, "collider_pack_version", None),
+        )
         self._offline = config.run.mode == "offline"
         self._offline_vla = offline_vla(config.run.mode, source_factory)
-        self._recorder = EpisodeRecordingController(self)
-        self._reporter = EpisodeReporter(self)
-        self._rollout_runner = RolloutRunner(self)
-        self.clock = self._resolve_run_clock()
+        self.recorder = EpisodeRecordingController(self)
+        self.reporter = EpisodeReporter(
+            self, summarize=_parallel_helpers.ResourceMeter.summarize_values
+        )
+        self.rollout_runner = RolloutRunner(self)
+        self.clock = self.rollout_runner.resolve_run_clock()
         self._manual = False
         self._action_records = {}
         self.seeds = tuple(config.run.seeds)
@@ -491,6 +461,15 @@ class RUABenchEnvironment(TaskEnv):
             return (entity.entity_id, entity.role, entity.asset_id, params)
         return (entity.entity_id, entity.role, entity.asset_id, entity.parameters)
 
+    @staticmethod
+    def _import_rebuild_signature(config, spec):
+        imports = getattr(config.environment, "scene", {}).get("imports", ())
+        anchors = {item["position_entity"] for item in imports if "position_entity" in item}
+        positions = {
+            e.entity_id: tuple(e.position) for e in spec.entities if e.entity_id in anchors
+        }
+        return imports, positions
+
     def _reset(self, *, seeds=None, env_ids=None):
         ids, values = self._reset_selection(seeds=seeds, env_ids=env_ids)
         reset_started = time.monotonic()
@@ -540,15 +519,30 @@ class RUABenchEnvironment(TaskEnv):
                 )
                 task = self._create_task(seed, config)
                 spec = self._scene_for_episode(config, task.scene_spec())
-                normalize_old = task_contract(slot.task).normalize_rebuild_entity
-                normalize_new = task_contract(task).normalize_rebuild_entity
+                if self.collider_policy.uses_realtime_colliders:
+                    self.collider_policy.validate_scene(
+                        spec.entities, getattr(config.environment, "scene", {}).get("imports", ())
+                    )
+                normalize_old = slot.task.normalize_rebuild_entity
+                normalize_new = task.normalize_rebuild_entity
                 old = tuple(
                     self._entity_rebuild_signature(e, normalize_old) for e in slot.original.entities
                 )
                 new = tuple(self._entity_rebuild_signature(e, normalize_new) for e in spec.entities)
                 old_robots = tuple(e for e in slot.original.entities if e.role == "robot")
                 new_robots = tuple(e for e in spec.entities if e.role == "robot")
-                if old != new or old_robots != new_robots:
+                # An imported fixture can change its layer or anchor independently of objects.
+                if (
+                    old != new
+                    or old_robots != new_robots
+                    or (
+                        not self._offline
+                        and slot.config is not None
+                        and slot.config is not config
+                        and self._import_rebuild_signature(slot.config, slot.original)
+                        != self._import_rebuild_signature(config, spec)
+                    )
+                ):
                     changed.append(i)
                 appearance = slot.world.appearance
                 previous_appearance[i] = (
@@ -559,7 +553,7 @@ class RUABenchEnvironment(TaskEnv):
             phases["sample_s"] = time.monotonic() - phase_started
             self._reset_mutated = True
             for slot, task, spec, seed, config in candidates:
-                self._archive_before_reset(slot)
+                self.reporter.archive_before_reset(slot)
                 if slot.config is not None:
                     from omegaconf import OmegaConf
 
@@ -600,7 +594,7 @@ class RUABenchEnvironment(TaskEnv):
                 slot.active, slot.valid, slot.outcome = True, True, "running"
                 slot.infrastructure_error = None
                 slot.start_step = self.steps
-                slot.metrics = self._new_episode_metrics(config)
+                slot.metrics = self.reporter.new_episode_metrics(config)
                 slot.first_success_s = None
                 slot.rollout_eval_count = 0
                 slot.reward_delivered = False
@@ -610,7 +604,7 @@ class RUABenchEnvironment(TaskEnv):
                 slot.terminal_frame_time = None
                 slot.local_contact_pairs.clear()
                 if slot.index not in changed:
-                    fast_reset_hook = task_contract(task).on_fast_reset
+                    fast_reset_hook = task.on_fast_reset
                     ox, oy, oz = slot.offset
                     named_arms = len(getattr(slot.world, "robots", ())) > 1
                     for e in spec.entities:
@@ -757,8 +751,8 @@ class RUABenchEnvironment(TaskEnv):
             seeds_now[i] = slot.seed
             mask[i] = True
             if initialized_before:
-                self._capture_eval_layout(slot)
-            self._save_reset_sample(slot)
+                self.reporter.capture_eval_layout(slot)
+            self.reporter.save_reset_sample(slot)
         self.seeds = tuple(seeds_now)
         self._report_written = False
         observation = self.observe()
@@ -770,7 +764,7 @@ class RUABenchEnvironment(TaskEnv):
             self._realtime_guard.clear_history()
         for i in ids:
             self.slots[i].metrics.start = ready
-            self.slots[i].metrics.controller = self._controller_name()
+            self.slots[i].metrics.controller = self.rollout_runner.controller_name()
         if self.profiled:
             phases["total_s"] = duration
             phases["changed_worlds"] = len(changed)
@@ -783,13 +777,12 @@ class RUABenchEnvironment(TaskEnv):
         if reset_epoch is not None and not multi_arm:
             # Rebase a stopped batch after episode reports and caller idle time.
             # Partial reset of a live batch excludes only its reset transaction.
-            self.clock = self._resolve_run_clock()
             self.clock.rebase_after_reset(
                 had_active=had_active,
                 reset_wall_s=duration,
                 sim_time_s=self.steps / self.config.environment.simulation.physics_hz,
             )
-        info = self._info()
+        info = self.reporter.info()
         info.update(
             reset_mask=mask,
             reset_wall_time_s=duration,
@@ -799,7 +792,6 @@ class RUABenchEnvironment(TaskEnv):
         if reset_epoch is not None and multi_arm:
             # Multi-arm reset includes observation and reporting before restarting a full batch.
             completed = time.monotonic()
-            self.clock = self._resolve_run_clock()
             self.clock.rebase_after_reset(
                 had_active=continuing,
                 reset_wall_s=completed - reset_started,
@@ -877,18 +869,12 @@ class RUABenchEnvironment(TaskEnv):
         return self.chunk_step(_expand_step_action(action))
 
     def chunk_step(self, actions):
-        rpc = self.__dict__.get("_rpc")
-        if rpc is not None:
-            return rpc("chunk_step", actions=actions)
         raise RuntimeError(
             "chunk_step is a caller-side method; the simulation owner services its command queue"
         )
 
     def finish(self):
         """End manual action input and return the final step tuple."""
-        rpc = self.__dict__.get("_rpc")
-        if rpc is not None:
-            return rpc("finish")
         raise RuntimeError("finish is a caller-side method")
 
     def close(self):
@@ -896,11 +882,7 @@ class RUABenchEnvironment(TaskEnv):
             return None
         self.stop.set()
         if self.epoch is not None and not self.wall_s:
-            self.wall_s = (
-                self.clock.elapsed_wall_s()
-                if self.clock is not None
-                else time.monotonic() - self.epoch
-            )
+            self.wall_s = self.clock.elapsed_wall_s()
         errors = self._cleanup()
         if self.epoch is not None and (
             not getattr(self, "_report_written", False)
@@ -908,7 +890,7 @@ class RUABenchEnvironment(TaskEnv):
             or getattr(self, "video_writer", None) is not None
         ):
             # A retained run reports before encoder drain; persist final counters after close.
-            self._write_report(
+            self.reporter.write_report(
                 getattr(self, "_report_started_at_s", getattr(self, "_started_at_s", self.epoch)),
                 errors,
             )
@@ -939,8 +921,7 @@ class RUABenchEnvironment(TaskEnv):
         _, runtime_settings = self.create_simulation_context(
             settings,
             enable_queries=any(
-                task_contract(task).requires_scene_queries or task.scene_spec().rays
-                for task in self.tasks
+                task.requires_scene_queries or task.scene_spec().rays for task in self.tasks
             ),
             configure_renderer=False,
         )
@@ -954,7 +935,7 @@ class RUABenchEnvironment(TaskEnv):
             config.write(out / "resolved.yaml")
             env.output_dir = str(out)
             world = self.create_world(env)
-            world.measure_arm_contacts = task_contract(task).measure_arm_contacts
+            world.measure_arm_contacts = task.measure_arm_contacts
             original = self._scene_for_episode(config, task.scene_spec())
             offset = (0.0, 0.0, 0.0)
             slot = EnvironmentSlot(
@@ -966,7 +947,7 @@ class RUABenchEnvironment(TaskEnv):
                 offset=offset,
                 output=out,
                 log=EpisodeRecorder(out / "events.jsonl"),
-                metrics=self._new_episode_metrics(config),
+                metrics=self.reporter.new_episode_metrics(config),
                 config=config,
             )
             self.slots.append(slot)
@@ -980,9 +961,9 @@ class RUABenchEnvironment(TaskEnv):
         if settings.camera.enabled:
             self._build_renderer(settings, poses)
             if getattr(self, "collection_readiness", False) and len(self.slots) == 1:
-                self._record_readiness()
+                self.reporter.record_readiness()
         for slot in self.slots:
-            self._capture_eval_layout(slot)
+            self.reporter.capture_eval_layout(slot)
         if self.factory is not None or self._manual or self.command_bridge is not None:
             self.build_action_controllers()
         self._configure_solver()
@@ -1078,6 +1059,11 @@ class RUABenchEnvironment(TaskEnv):
         self.validate_devices()
         for seed, config in zip(self.seeds, self.episode_configs):
             task = self._create_task(seed, config)
+            if self.collider_policy.uses_realtime_colliders:
+                self.collider_policy.validate_scene(
+                    task.scene_spec().entities,
+                    getattr(config.environment, "scene", {}).get("imports", ()),
+                )
             self.tasks.append(task)
         from omegaconf import OmegaConf
 
@@ -1143,10 +1129,7 @@ class RUABenchEnvironment(TaskEnv):
         duration = time.monotonic() - started
         self.setup_wall_s += duration
         self._exclude_setup_from_active_clocks(duration)
-        if self.clock is not None:
-            self.clock.shift_epoch(duration)
-        elif self.epoch is not None:
-            self.epoch += duration
+        self.clock.shift_epoch(duration)
 
     def run(self, *, _retain=False):
         if self.factory is not None:
@@ -1223,12 +1206,12 @@ class RUABenchEnvironment(TaskEnv):
                 cleanup_errors.append(f"renderer drain before cleanup: {exc}")
         if self.command_bridge is not None:
             try:
-                self._finish_command_bridge()
+                self.rollout_runner.finish_command_bridge()
             except Exception as exc:
                 cleanup_errors.append(f"controller cleanup: {exc}")
         interrupted = None
         try:
-            self._sync_epoch_barrier("post", timeout_s=self._post_barrier_timeout_s())
+            sync_epoch_barrier("post", timeout_s=self._post_barrier_timeout_s())
         except Exception as exc:
             cleanup_errors.append(f"epoch barrier cleanup coordination: {exc}")
         except BaseException as exc:
@@ -1284,173 +1267,32 @@ class RUABenchEnvironment(TaskEnv):
             raise interrupted
         return cleanup_errors
 
-    @staticmethod
-    def _recorder_for(env) -> EpisodeRecordingController:
-        return (
-            env.recorder
-            if isinstance(env, RUABenchEnvironment)
-            else EpisodeRecordingController(env)
-        )
-
-    @staticmethod
-    def _reporter_for(env) -> EpisodeReporter:
-        return env.reporter if isinstance(env, RUABenchEnvironment) else EpisodeReporter(env)
-
-    @staticmethod
-    def _rollout_for(env) -> RolloutRunner:
-        return env.rollout_runner if isinstance(env, RUABenchEnvironment) else RolloutRunner(env)
-
-    # --- Explicit delegation to EpisodeRecordingController ---
+    def _resolve_run_clock(self):
+        return self.clock
 
     def _start_render_recording(self):
-        return RUABenchEnvironment._recorder_for(self).start_render_recording()
+        return self.recorder.start_render_recording()
 
     def start_recording(self):
-        return RUABenchEnvironment._recorder_for(self).start_recording()
+        return self.recorder.start_recording()
 
     def record_frame(self, frame, *, terminal_only=False):
-        return RUABenchEnvironment._recorder_for(self).record_frame(
-            frame, terminal_only=terminal_only
-        )
-
-    # --- Explicit delegation to EpisodeReporter ---
-
-    def _archive_before_reset(self, slot):
-        return RUABenchEnvironment._reporter_for(self).archive_before_reset(slot)
-
-    def _save_reset_sample(self, slot):
-        return RUABenchEnvironment._reporter_for(self).save_reset_sample(slot)
-
-    def _capture_eval_layout(self, slot):
-        return RUABenchEnvironment._reporter_for(self).capture_eval_layout(slot)
-
-    @staticmethod
-    def _publish_eval_layout(slot, directory):
-        return publish_eval_layout(slot, directory)
-
-    def _info(self):
-        return RUABenchEnvironment._reporter_for(self).info()
-
-    def _reward(self, success):
-        return RUABenchEnvironment._reporter_for(self).reward(success)
+        return self.recorder.record_frame(frame, terminal_only=terminal_only)
 
     def record_model_usage(self, episode_id, **entry):
-        return RUABenchEnvironment._reporter_for(self).record_model_usage(episode_id, **entry)
-
-    def _new_episode_metrics(self, config):
-        return RUABenchEnvironment._reporter_for(self).new_episode_metrics(config)
-
-    def _method_kind(self, config):
-        return RUABenchEnvironment._reporter_for(self).method_kind(config)
-
-    def _episode_metrics(self, slot, outcome):
-        return RUABenchEnvironment._reporter_for(self).episode_metrics(
-            slot, outcome, episode_instruction
-        )
-
-    def _save_metrics(self, slot, outcome):
-        return RUABenchEnvironment._reporter_for(self).save_metrics(
-            slot, outcome, _parallel_helpers.ResourceMeter.summarize_values
-        )
+        return self.reporter.record_model_usage(episode_id, **entry)
 
     def finish_slot(self, slot, outcome, valid=True):
-        return RUABenchEnvironment._reporter_for(self).finish_slot(slot, outcome, valid)
+        return self.reporter.finish_slot(slot, outcome, valid)
 
     def invalidate_remaining(self, error, *, reason=None):
-        return RUABenchEnvironment._reporter_for(self).invalidate_remaining(error, reason=reason)
-
-    def _invalidate_overrun(self, error):
-        return RUABenchEnvironment._reporter_for(self).invalidate_overrun(error)
-
-    @staticmethod
-    def _result_at_task_deadline(result):
-        return result_at_task_deadline(result)
-
-    def _record_readiness(self):
-        return RUABenchEnvironment._reporter_for(self).record_readiness()
-
-    @staticmethod
-    def _video_reports(slot):
-        return video_reports(slot)
-
-    def _write_report(self, started, cleanup_errors):
-        """Save measurements and per-environment results after the episode and resource cleanup."""
-        return RUABenchEnvironment._reporter_for(self).write_report(
-            started,
-            cleanup_errors,
-            task_language=task_language,
-            episode_instruction=episode_instruction,
-            summarize=_parallel_helpers.ResourceMeter.summarize_values,
-        )
-
-    def _link_episode_outputs(self, slot):
-        return RUABenchEnvironment._reporter_for(self).link_episode_outputs(slot)
-
-    # --- Explicit delegation to RolloutRunner ---
-
-    def _resolve_eval_decimation(self):
-        return RUABenchEnvironment._rollout_for(self).resolve_eval_decimation()
-
-    def _step_physics(self, dt, *, substeps=1):
-        return RUABenchEnvironment._rollout_for(self).step_physics(dt, substeps=substeps)
+        return self.reporter.invalidate_remaining(error, reason=reason)
 
     def stop_action_source(self, slot):
-        return RUABenchEnvironment._rollout_for(self).stop_action_source(slot)
-
-    def _policy_factory(self):
-        return RUABenchEnvironment._rollout_for(self).policy_factory()
-
-    def _controller_name(self):
-        return RUABenchEnvironment._rollout_for(self).controller_name()
+        return self.rollout_runner.stop_action_source(slot)
 
     def receive(self):
-        return RUABenchEnvironment._rollout_for(self).receive()
-
-    def _handle_action_error(self, slot):
-        return RUABenchEnvironment._rollout_for(self).handle_action_error(slot)
-
-    def _wait_offline_inputs(self):
-        return RUABenchEnvironment._rollout_for(self).wait_offline_inputs()
-
-    def _wait_for_control(self, deadline):
-        return RUABenchEnvironment._rollout_for(self).wait_for_control(deadline)
-
-    def _evaluation_decimation(self):
-        return RUABenchEnvironment._rollout_for(self).evaluation_decimation()
-
-    def _resolve_run_clock(self, run_cfg=None):
-        return RUABenchEnvironment._rollout_for(self).resolve_run_clock(run_cfg)
-
-    def _finish_unavailable_agents(self):
-        return RUABenchEnvironment._rollout_for(self).finish_unavailable_agents()
-
-    def _iterations(self, *, resume=False):
-        return RUABenchEnvironment._rollout_for(self).iterations(resume=resume)
-
-    @staticmethod
-    def _sync_epoch_barrier(phase: str, *, timeout_s: float = 180.0):
-        return sync_epoch_barrier(phase, timeout_s=timeout_s)
+        return self.rollout_runner.receive()
 
     def loop(self):
-        return RUABenchEnvironment._rollout_for(self).loop()
-
-    def _finish_command_bridge(self):
-        return RUABenchEnvironment._rollout_for(self).finish_command_bridge()
-
-
-ParallelRun = RUABenchEnvironment
-
-
-def _environment_worker(config, action_mode, source_factory, connection, parent_pid=None):
-    """Keep Isaac application creation and stepping on its process's main thread."""
-    return environment_worker(
-        config,
-        action_mode,
-        source_factory,
-        connection,
-        environment_override=RUABenchEnvironment
-        if RUABenchEnvironment is not ParallelRun
-        else None,
-        shared_replies=_parallel_helpers.SharedReplies,
-        parent_pid=parent_pid,
-    )
+        return self.rollout_runner.loop()

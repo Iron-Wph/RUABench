@@ -124,6 +124,7 @@ assets:
   - name: charcoal
     asset: ../../../../assets/objects/laboratory/chemlab_biorad_hardshell_pcr_plate_96/source_original_color_charcoal/parameters.yaml
 - name: chemlab_nest_12_reservoir_15ml
+  realtime_collider: true
   instrument_family: reservoir
   category: laboratory
   asset: ../../../../assets/objects/laboratory/chemlab_nest_12_reservoir_15ml/source_original/parameters.yaml

@@ -316,10 +316,6 @@ class RobotManager(RobotStateReads):
             return [row[0], row[1], row[2], row[6], row[3], row[4], row[5]]
         return self.articulation.data.body_link_pose_w[self.env_index, index].cpu().tolist()
 
-    def fingertip_positions_world(self):
-        """Read fingertip link origins in the configured finger order."""
-        return {link: self.frame_pose(link)[:3] for link in self.model.get("fingertip_links", ())}
-
     def reset(self):
         self._cache_state_config()
         if self.articulation is None:
@@ -427,15 +423,6 @@ class RobotManager(RobotStateReads):
                 torch.tensor(velocities, device=self.sim.device)
             )
 
-    def set_arm_efforts(self, efforts):
-        """Set feed-forward effort targets in arm-joint order for the next physics step."""
-        from ruabench.core.types import finite_tuple
-
-        values = finite_tuple((float(value) for value in efforts), size=len(self.arm_ids))
-        self.effort_target[0, self._arm_slice] = self.effort_target.new_tensor(values)
-        self._effort_dirty = True
-        self.articulation._ruabench_effort_dirty = True
-
     def set_arm_positions(self, positions, *, enforce_joint_limits=True):
         from ruabench.core.types import ordered_positions
 
@@ -510,19 +497,6 @@ class RobotManager(RobotStateReads):
         """Set real hand joint targets without changing the arm or stepping physics."""
         values = self.validate_hand_positions(positions, joint_names)
         self.set_validated_hand_positions(values)
-
-    def set_hand_efforts(self, efforts):
-        """Set physical effort targets in hand-joint order."""
-        from math import isfinite
-
-        if self.supports_gripper_width:
-            raise ValueError("use gripper closing effort for a parallel-jaw gripper")
-        values = tuple(float(value) for value in efforts)
-        if len(values) != len(self.hand_ids) or not all(isfinite(value) for value in values):
-            raise ValueError("invalid hand joint effort targets")
-        self.effort_target[0, self._hand_slice] = self.effort_target.new_tensor(values)
-        self._effort_dirty = True
-        self.articulation._ruabench_effort_dirty = True
 
     def restore_position_target(self, target):
         """Restore joint drive targets and their cached gripper command."""
