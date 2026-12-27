@@ -184,7 +184,6 @@ def layout_target(path, layout, data, requested=None):
     source = layout.get("embodiment") if isinstance(layout, dict) else None
     if not isinstance(source, str) or not source:
         raise ValueError(f"portable layout missing embodiment: {path}")
-    track = next((p.name for p in path.parents if p.parent.name == "embodiments"), None)
     for parent in path.parents:
         manifest = parent / "manifest.json"
         if not manifest.is_file():
@@ -199,8 +198,8 @@ def layout_target(path, layout, data, requested=None):
         row = next((r for r in layout_trials(table) if r.get("path") == rel), None)
         if row is None:
             raise ValueError(f"{path} is not listed in {manifest}")
-        version = parent.parent.parent / "version.json"
-        if parent.parent.name == "embodiments" and version.is_file():
+        version = parent.parent / "version.json"
+        if version.is_file():
             expected = layout_source(json.loads(version.read_bytes()), table)
         else:
             expected = table.get("mirrors_embodiment") or target
@@ -212,13 +211,14 @@ def layout_target(path, layout, data, requested=None):
         break
     else:
         target = requested or source
+        track = next((p.parent.name for p in path.parents if p.name == "layouts"), None)
         if (
             not requested
             and track in {"panda_gripper", "fr3_sharpa", DUAL_ARX5, "dual_arx5_sharpa"}
             and track != source
         ):
             raise ValueError(
-                f"{path} is under embodiments/{track} without manifest.json; "
+                f"{path} is under {track}/layouts without manifest.json; "
                 f"pass --embodiment {track} for eval or supply the matching robot config for run"
             )
     if target != source and (source, target) != ("panda_gripper", "fr3_sharpa"):

@@ -317,50 +317,18 @@ def identity_matches(recorded: Any, expected: dict[str, Any]) -> bool:
     return True
 
 
-def layout_file(root: Path, rel_path: str) -> Path:
-    """Resolve a suite member relative to the document that references it."""
-    if not isinstance(rel_path, str) or not rel_path or Path(rel_path).is_absolute():
-        raise ValueError(f"expected a relative layout path, got {rel_path!r}")
-    path = member(root, rel_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"missing layout file in local snapshot: {path}")
-    return path
-
-
 def load_layout_source(
     *, local_layouts: Path, embodiment: str
-) -> tuple[dict[str, Any], Path, dict[str, Any]]:
-    version = read_json(layout_file(local_layouts, "version.json"))
-    entries = version.get("embodiments", {})
-    entry = entries.get(embodiment, {}) if isinstance(entries, dict) else None
-    if not isinstance(entry, dict):
-        raise ValueError(f"invalid embodiment metadata for {embodiment} in version.json")
-    # Older suites may omit the manifest path and use a fixed directory structure.
-    rel_path = entry.get("manifest", f"embodiments/{embodiment}/manifest.json")
-    manifest = layout_file(local_layouts, rel_path)
-    return version, manifest, read_json(manifest)
+) -> tuple[dict[str, Any], Path, dict[str, Any], Any]:
+    def local_file(rel_path: str) -> Path:
+        path = member(local_layouts, rel_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"missing layout file in local snapshot: {path}")
+        return path
 
-
-def suite_asset_source(version: dict[str, Any], *, mode: str) -> tuple[str, str]:
-    """Select the paired asset revision for downloads and trial receipts."""
-    assets = version.get("assets") or {}
-    if not isinstance(assets, dict):
-        raise ValueError(f"unexpected paired asset metadata in version.json: {assets!r}")
-    repo = assets.get("repository", ASSET_REPO)
-    subdir, revision = asset_source(repo, assets.get("revision"))
-    if assets.get("asset_root", subdir) != subdir:
-        raise ValueError(f"unexpected paired asset root in version.json: {assets}")
-
-    # The first public layouts pin their capture assets, which predate the realtime
-    # collision layers. Use the bundle shipped with the layouts for online runs.
-    if (
-        mode == "realtime"
-        and repo == ASSET_REPO
-        and version.get("release") == "layout_public"
-        and revision == "f4e09489ec7f995d6ed0eed497cd2369a61e51de"
-    ):
-        revision = "e6ad67b417569b136fef427977d16d9375138528"
-    return repo, revision
+    version = read_json(local_file("version.json"))
+    manifest = local_file(f"{embodiment}/manifest.json")
+    return version, manifest, read_json(manifest), local_file
 
 
 def resolve_assets(
