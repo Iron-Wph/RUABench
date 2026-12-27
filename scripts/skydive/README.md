@@ -59,7 +59,11 @@ Use `--config settings.lab.json` to select a different file. CLI flags override 
 
 For example, run `python3 start.py --host 192.0.2.24 --user robot --ssh-port 22 --jump-host gateway --preview compact --idle --open` with your own address, username and jump alias. Use `--batch` for noninteractive SSH or `--logs DIR` for a different local log directory.
 
-`--check` checks Python dependencies and any SSH connection, resolves the requested task and checks robot asset paths without opening Isaac Sim. A successful check does not guarantee that all scene objects will load. It reports whether an idle GPU is visible. Starting a run checks again and refuses a busy GPU, including one selected via `--gpu`. Both paths use the same episode configuration and set `CUDA_DEVICE_ORDER=PCI_BUS_ID`. When a card is selected, the launcher matches the UUID of CUDA device 0 against the physical card reported by `nvidia-smi`. Use `--remote-profile lab` to select `lab.env` for every step, and add `--tactile` when checking a tactile run. The check respects a numeric `CUDA_VISIBLE_DEVICES` list and skips devices with a compute process, memory use of 400 MiB or more, or utilization of 10% or more. This is a point-in-time check. Use your scheduler's allocation on a managed cluster.
+`--check` checks Python dependencies and any SSH connection, resolves the requested task and checks robot asset paths without opening Isaac Sim. A successful check does not guarantee that all scene objects will load. It reports whether an idle GPU is visible. Starting a run checks again and refuses a busy GPU, including one selected via `--gpu`.
+
+Both paths use the same episode configuration and set `CUDA_DEVICE_ORDER=PCI_BUS_ID`. When a card is selected, the launcher requires exactly one visible CUDA device. It matches CUDA device 0 to a unique `nvidia-smi` entry by PCI bus ID and checks that the GPU index and UUID match the selected card.
+
+Use `--remote-profile lab` to select `lab.env` for every step, and add `--tactile` when checking a tactile run. The check respects a numeric `CUDA_VISIBLE_DEVICES` list and skips devices with a compute process, memory use of 400 MiB or more, or utilization of 10% or more. This is a point-in-time check. Use your scheduler's allocation on a managed cluster.
 
 ## Camera previews
 

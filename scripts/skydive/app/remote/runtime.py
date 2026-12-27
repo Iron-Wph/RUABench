@@ -11,13 +11,19 @@ def verify_device(gpu):
 
     expected = os.environ["RUABENCH_CONSOLE_GPU_UUID"]
     visible = CudaDevices.inventory()
+    if len(visible) != 1 or visible[0]["cuda_ordinal"] != 0:
+        raise RuntimeError(f"Expected only CUDA device 0 for GPU {gpu}, got {visible}")
+
+    # CUDA and NVML can report different UUIDs for the same PCI device in a container.
+    _, roles = CudaDevices.resolve_roles({"renderer": 0})
+    device = roles["renderer"]
     if (
-        len(visible) != 1
-        or visible[0]["cuda_ordinal"] != 0
-        or visible[0]["cuda_uuid"].lower() != expected.lower()
+        device["pci_bus_id"] != visible[0]["pci_bus_id"]
+        or device["rtx_gpu_index"] != int(gpu)
+        or device["nvml_uuid"].lower() != expected.lower()
     ):
         raise RuntimeError(
-            f"GPU {gpu} ({expected}) does not match the visible CUDA device: {visible}"
+            f"GPU {gpu} ({expected}) does not match the visible CUDA device: {device}"
         )
     return expected
 
