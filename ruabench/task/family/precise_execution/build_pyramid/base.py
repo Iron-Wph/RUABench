@@ -1,7 +1,8 @@
 """Assemble the LDraw pyramid with open shells and compliant stud retention."""
 
-from math import acos, atan2, isfinite, pi, sqrt
+from math import acos, isfinite, pi, sqrt
 
+from ruabench.core.geom import unit_quat_to_yaw as _yaw
 from ruabench.core.types import Pose
 from ruabench.env.scene.assets import asset_root
 from ruabench.env.scene.scene_types import BodyWrenchCommand, VisualCommand
@@ -78,11 +79,6 @@ BUILD = (
 
 CONNECTIONS = assembly_connections(SITES)
 SUPPORTS = {name: tuple(pair for pair in CONNECTIONS if pair.upper == name) for name in SITES}
-
-
-def _yaw(quaternion):
-    w, x, y, z = quaternion
-    return atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
 
 
 def _outline(name, pose):
@@ -233,6 +229,19 @@ class LegoPyramidTask(ContinuousTask):
             fixture_wrenches=self._guide_locators(state),
         )
 
+    def _screen_page_command(self):
+        page = min(max(int(getattr(self, "page", 1)), 1), len(self.page_textures))
+        return VisualCommand(
+            "screen",
+            "page",
+            material_mode="texture",
+            texture_path=self.page_textures[page - 1],
+            color=(1.0, 1.0, 1.0),
+        )
+
+    def visual_commands_at_reset(self, _state):
+        return (self._screen_page_command(),)
+
     def update(self, state, dt):
         self._substep_sim_time_s = float(state["sim_time_s"])
         entities = state["entities"]
@@ -244,16 +253,9 @@ class LegoPyramidTask(ContinuousTask):
             for name in self.sites
             if name in entities
         }
-        page = min(max(int(getattr(self, "page", 1)), 1), len(self.page_textures))
         return (
             *self._step_clutch(state),
-            VisualCommand(
-                "screen",
-                "page",
-                material_mode="texture",
-                texture_path=self.page_textures[page - 1],
-                color=(1.0, 1.0, 1.0),
-            ),
+            self._screen_page_command(),
         )
 
     def step_substep_forces(self, scene, dt):

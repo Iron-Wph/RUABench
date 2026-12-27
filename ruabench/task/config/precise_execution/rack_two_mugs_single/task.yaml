@@ -18,7 +18,6 @@ parameters:
   - 0.012
   - 0.016
   departure_y_m: 0.65
-  pickup_ready_y_m: -0.28
   cup_x_m:
   - 0.1
   - 0.16

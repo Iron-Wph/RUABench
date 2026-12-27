@@ -20,7 +20,7 @@ from ruabench.task.shared.predicates import supported as supported
 from ruabench.task.shared.scoring import CumulativeSubtaskScore
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
-__all__ = ["OrderedFeedTask", "WordAssemblyTask"]
+__all__ = ["WordAssemblyTask"]
 
 # Finite, continuously moving supplies and order-independent slot completion.
 
@@ -30,7 +30,6 @@ class OrderedFeedTask(ContinuousTask):
         "feed_speed_m_s",
         "symbols",
         "slots",
-        "pickup_y_range_m",
         "lost_is_failure",
     }
 
@@ -147,8 +146,6 @@ class WordAssemblyTaskBase(OrderedFeedTask):
         "target_word",
         "distractor_count",
         "letter_yaw_rad",
-        "assembly_origin_m",
-        "letter_spacing_m",
         "alignment_tolerance_m",
         "gap_range_m",
     }

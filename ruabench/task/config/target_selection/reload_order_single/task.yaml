@@ -63,6 +63,7 @@ entities:
   asset: ../../../../../assets/objects/electronics/order_laptop/produce/parameters.yaml
   parameters:
     collider_contacts: false
+    realtime_collider: original
     simplify_convex_collider: true
     initial_orientation_wxyz:
     - 1
@@ -201,6 +202,7 @@ entities:
     passive_contacts: true
     collider_contacts: false
     allow_sleep: true
+    realtime_collider: original
     simplify_convex_collider: true
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
@@ -219,6 +221,7 @@ entities:
     passive_contacts: true
     collider_contacts: false
     allow_sleep: true
+    realtime_collider: original
     simplify_convex_collider: true
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
@@ -237,6 +240,7 @@ entities:
     passive_contacts: true
     collider_contacts: false
     allow_sleep: true
+    realtime_collider: original
     simplify_convex_collider: true
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
@@ -255,6 +259,7 @@ entities:
     passive_contacts: true
     collider_contacts: false
     allow_sleep: true
+    realtime_collider: original
     simplify_convex_collider: true
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
@@ -273,6 +278,7 @@ entities:
     passive_contacts: true
     collider_contacts: false
     allow_sleep: true
+    realtime_collider: original
     simplify_convex_collider: true
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1

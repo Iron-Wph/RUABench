@@ -54,8 +54,8 @@ asset_pool:
           asset: ../../../../../assets/objects/containers/tumbler/faceted_inverted/parameters.yaml
           parameters:
             support_contacts:
-            - turntable
             - pad0
+            - pad1
             robot_contact: true
             thin_attachment_radius_m: 0.012
           asset_choices: &id001
@@ -71,7 +71,7 @@ asset_pool:
           asset: ../../../../../assets/objects/containers/tumbler/faceted_inverted/parameters.yaml
           parameters:
             support_contacts:
-            - turntable
+            - pad0
             - pad1
             robot_contact: true
             thin_attachment_radius_m: 0.012

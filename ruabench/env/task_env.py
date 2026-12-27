@@ -15,7 +15,6 @@ import numpy as np
 from ruabench.core.config import get_task_registry
 from ruabench.core.language import sample_episode_language
 from ruabench.core.resources import simulation_worker_scope
-from ruabench.core.task_contract import task_contract
 from ruabench.env.observation import local_prim_path
 from ruabench.env.observation import projection as observation_projection
 from ruabench.env.robot import controllers as robot_controllers
@@ -107,6 +106,7 @@ class TaskEnv:
     _client = False
     _manual = False
     _offline = False
+    collider_policy = None
     resource_meter = None
     renderer = None
     device_roles = None
@@ -187,7 +187,7 @@ class TaskEnv:
     def create_world(self, env_config, *, session: SimulationSession | None = None) -> IsaacWorld:
         """Create an IsaacWorld and register ownership with the active SimulationSession."""
         owner = self.session if session is None else session
-        world = IsaacWorld(env_config)
+        world = IsaacWorld(env_config, collider_policy=self.collider_policy)
         return owner.own(world) if owner is not None else world
 
     def configure_solver(self, env_config=None):
@@ -276,15 +276,9 @@ class TaskEnv:
     def _before_sim_reset(self):
         """Invoke task-declared pre-reset stage/sensor bindings."""
         for slot in self.slots:
-            hook = task_contract(slot.task).before_sim_reset
+            hook = slot.task.before_sim_reset
             if hook is not None:
                 hook(slot)
-
-    def close_session(self) -> None:
-        """Close a SimulationSession owned directly by this facade."""
-        if getattr(self, "_owns_session", False) and self.session is not None:
-            self.session.close()
-            self._owns_session = False
 
     # --- Task lifecycle and scene orchestration ---
 
@@ -314,7 +308,7 @@ class TaskEnv:
     def _create_task(self, seed, config=None):
         config = self.config if config is None else config
         task = get_task_registry().create_task(config.task_id, config.runtime_task)
-        if task_contract(task)._initial_episode_seed != seed:
+        if task._initial_episode_seed != seed:
             task.sample_episode(seed)
         return task
 
@@ -498,9 +492,9 @@ class TaskEnv:
     def _reset_task(self, slot):
         from ruabench.env.scene.objects import SceneObject
 
-        contract = task_contract(slot.task)
-        if contract.before_task_reset is not None:
-            contract.before_task_reset(slot, self._refresh_sim_state_for_reset)
+        task = slot.task
+        if task.before_task_reset is not None:
+            task.before_task_reset(slot, self._refresh_sim_state_for_reset)
 
         # Restore dynamic roots before task-specific initialization, including same-seed resets.
         for obj in slot.world.scene.objects.values():
@@ -562,9 +556,9 @@ class TaskEnv:
             set_state_reader=lambda reader: slot.world.scene.set_state_reader(reader),
             toolbox_runtime_adapter=getattr(slot.world.scene, "toolbox_runtime_adapter", None),
         )
-        slot.task.reset(context, slot.task.rng)
-        if contract.after_task_reset is not None:
-            contract.after_task_reset(slot, self._refresh_sim_state_for_reset)
+        task.reset(context, task.rng)
+        if task.after_task_reset is not None:
+            task.after_task_reset(slot, self._refresh_sim_state_for_reset)
         slot.world.scene._substep_robot_contacts = context.robot_contact_metadata
         slot.world.scene.read_substep_finger_mid_position = getattr(
             robot, "read_substep_finger_mid_position", None
@@ -572,7 +566,7 @@ class TaskEnv:
         slot.world.scene.read_substep_gripper_width = lambda arm: slot.world.robots[
             arm
         ].read_substep_gripper_width()
-        should_cast = contract.should_cast_rays
+        should_cast = task.should_cast_rays
         scene_mgr = slot.world.scene
         if (
             should_cast is not None
@@ -588,8 +582,8 @@ class TaskEnv:
 
             scene_mgr.get_ray_results = _lazy_get_ray_results
             scene_mgr._ruabench_lazy_rays_wrapped = True
-        self._sample_episode_language(slot.task, slot.seed)
-        self._reset_background_clutter(slot.task, context)
+        self._sample_episode_language(task, slot.seed)
+        self._reset_background_clutter(task, context)
         batch = getattr(self.interactive_scene, "_ruabench_rigid_state", None)
         if batch is not None:
             batch.data = type(batch.data)(batch.view, batch.bodies[0].device)
@@ -597,7 +591,7 @@ class TaskEnv:
 
     @staticmethod
     def _project_reset_visuals(slot):
-        commands = task_contract(slot.task).visual_commands_at_reset
+        commands = slot.task.visual_commands_at_reset
         if commands is not None:
             slot.world.apply_devices(commands(slot.state))
 
@@ -739,33 +733,11 @@ class TaskEnv:
             state, offset, namespace, contact_pair_cache, cache_ver
         )
 
-    def step_physics(
-        self,
-        dt: float,
-        *,
-        physics_dt: float | None = None,
-        substeps: int = 1,
-        advance_process: bool = True,
-        process_dt: float | None = None,
-        render: bool = False,
-    ) -> None:
-        """Advance controls, physics, and state caches for one control interval."""
-        step_dt = dt if physics_dt is None else physics_dt
-        self._update_controls(dt, physics_dt=step_dt, substeps=substeps)
-        for _ in range(substeps):
-            self.step_sim(render=render)
-            self.steps += 1
-        self._update_state(
-            step_dt,
-            advance_process=advance_process,
-            process_dt=dt if process_dt is None else process_dt,
-        )
-
     def snapshot_slot(self, slot, *, include_contact_history=True, evaluate=False):
-        contract = task_contract(slot.task)
+        task = slot.task
         robots = getattr(slot.world, "robots", {})
         if hasattr(slot.world, "get_state_pair") and (
-            len(robots) <= 1 or contract.use_paired_state_snapshot
+            len(robots) <= 1 or task.use_paired_state_snapshot
         ):
             if getattr(slot.world, "_supports_local_only_state", False):
                 world_state, local_state = slot.world.get_state_pair(
@@ -825,26 +797,16 @@ class TaskEnv:
                         localize(slot.state["robots"][name], slot.offset)
                         if name == slot.world.robot.robot_id:
                             localize(slot.state["robot"], slot.offset)
-        evaluate_first = evaluate and contract.evaluate_before_state_fields
-        result = slot.task.evaluate(slot.state) if evaluate_first else None
-        extra = slot.task.state_fields()
+        evaluate_first = evaluate and task.evaluate_before_state_fields
+        result = task.evaluate(slot.state) if evaluate_first else None
+        extra = task.state_fields()
         if extra:
             if extra.keys() & slot.state.keys():
                 raise ValueError("task state fields cannot overwrite world fields")
             slot.state.update(extra)
         self._augment_snapshot(slot)
         if evaluate and not evaluate_first:
-            result = slot.task.evaluate(slot.state)
-        return result
-
-    def evaluate_slot(self, slot, *, include_contact_history: bool = True):
-        """Snapshot one slot and evaluate its task progress, recording slot.result."""
-        result = self.snapshot_slot(
-            slot,
-            include_contact_history=include_contact_history,
-            evaluate=True,
-        )
-        slot.result = result
+            result = task.evaluate(slot.state)
         return result
 
     @staticmethod

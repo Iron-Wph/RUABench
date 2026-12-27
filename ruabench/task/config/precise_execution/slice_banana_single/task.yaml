@@ -20,10 +20,6 @@ parameters:
   plate_parking_xy_m:
   - -0.28
   - -0.52
-  return_plate_choose_gap: true
-  return_plate_xy_m:
-  - 0.1
-  - -0.2
 entities:
 - entity_id: conveyor
   role: conveyor
@@ -116,6 +112,7 @@ entities:
     passive_contacts: true
     collider_contacts: false
     support_contacts: []
+    realtime_collider: flat_foot
     simplify_concave_collider: flat_foot
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
@@ -133,6 +130,7 @@ entities:
     passive_contacts: true
     collider_contacts: false
     support_contacts: []
+    realtime_collider: flat_foot
     simplify_concave_collider: flat_foot
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
@@ -209,10 +207,6 @@ entities:
   - 0.9404127978115885
   parameters:
     mesh_attachment_radius_m: 0.0054
-    plate_center_offset_m:
-    - 0.05834955638507382
-    - 0.055211480092257265
-    - 0.00015616239979863167
     collider_contacts: false
     robot_contact: true
     solver_position_iteration_count: 4

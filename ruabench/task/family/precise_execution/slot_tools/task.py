@@ -22,21 +22,14 @@ from ruabench.task.shared.domain.recess_geometry import (
 from ruabench.task.shared.domain.recess_geometry import RecessGeometry as RecessGeometry
 from ruabench.task.shared.domain.recess_geometry import inside as inside
 from ruabench.task.shared.domain.recess_geometry import recess_geometry as recess_geometry
-from ruabench.task.shared.domain.recess_geometry import recess_mesh as _mesh
-from ruabench.task.shared.domain.recess_geometry import recess_opening as _opening
 from ruabench.task.shared.domain.recess_geometry import rotate as rotate
 from ruabench.task.shared.quat_math import multiply
 from ruabench.task.shared.scoring import weighted_score
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
 __all__ = [
-    "OccludedMatchingTask",
-    "PoolToolsTask",
     "RecessGeometry",
     "Task",
-    "_mesh",
-    "_opening",
-    "carrier_footprints_clear",
     "inside",
     "recess_geometry",
     "rotate",
@@ -436,7 +429,6 @@ class OccludedMatchingTask(PoolToolsTask):
         "keyed_grasp_local_offset_m",
         "tool_receiver_assets",
         "tool_manipulation_overrides",
-        "keyed_settings",
         "pickup_slots_xy_m",
         "carrier_start_y_m",
         "carrier_yaw_range_rad",

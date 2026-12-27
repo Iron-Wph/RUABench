@@ -344,6 +344,12 @@ class BuretteModel:
         """
         return detach(self, time_s, amount, sqrt=sqrt)
 
+    def _receive_drop(self, delivered):
+        if self.receiver_accepts:
+            self.pending_ml += delivered
+        else:
+            self.spilled_ml += delivered
+
     def _transport_drops(self, dt, amount, source_active):
         """Event-exact transport/mixing for the bounded mean-inlet substep.
 

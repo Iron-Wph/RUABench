@@ -102,23 +102,6 @@ def for_arm(state, arm_id):
     return view
 
 
-def for_shared_contact_condition(state):
-    """Use world contacts and the legacy single-owner field in task predicates."""
-    if len(state.get("robots", {})) <= 1:
-        return state
-    entities = {}
-    for name, entity in state.get("entities", {}).items():
-        shared = entity.copy()
-        if "aggregate_contact_force_n" in entity:
-            shared["contact_force_n"] = entity["aggregate_contact_force_n"]
-        if "grasped_by_arms" in entity:
-            owners = grasping_arm_ids(entity)
-            shared["grasped_by"] = owners[0] if len(owners) == 1 else None
-            shared["grasped"] = bool(owners)
-        entities[name] = shared
-    return {**state, "entities": entities}
-
-
 def local_prim_path(path, namespace):
     """Use the task namespace for the same paths published in local state."""
     if not path:

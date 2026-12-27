@@ -503,6 +503,9 @@ class ObjectStateReader:
                 if self._batch_reg is not batch or (
                     _offset is not None and self._batch_reg_offset != _offset
                 ):
+                    if self._batch_reg is not batch:
+                        self._fast_row_i = -1
+                        self._fast_contact_row_i = -1
                     batch._register_row(row_i, half, _offset)
                     self._batch_reg = batch
                     self._batch_reg_offset = _offset

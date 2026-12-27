@@ -20,8 +20,6 @@ from ruabench.task.shared.scoring import CumulativeSubtaskScore
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.wire_basket import basket_supports_ball
 
-__all__ = ["BallReflectTask"]
-
 # Clear a rebound site and choose a physically suitable freestanding board.
 
 
@@ -412,11 +410,8 @@ class ReboundTask(InteractionClutter, ContinuousTask):
         cached = getattr(self, "_cached_state_fields", None)
         if cached is not None and cached[0] == key:
             return cached[1]
-        from ruabench.task.base import copy_state_fields as _copy_state_fields
-
         fields = {"process": dict(self.process), "interaction_clutter": audit}
         self._cached_state_fields = (key, fields)
-        self._cached_world_extra = (fields, _copy_state_fields(fields))
         return fields
 
     @staticmethod

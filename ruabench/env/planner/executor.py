@@ -482,22 +482,6 @@ class MotionExecutor:
             self.scene.contact_tops(state) if self.scene is not None else {},
         )
 
-    def set_joint_target(self, goal, now):
-        """Apply one prevalidated joint setpoint before the next physics step."""
-        positions = ordered_positions(
-            goal.joint_names, goal.positions_rad, self.robot.joint_names, self.robot.joint_limits
-        )
-        self.robot.set_arm_positions(positions)
-        self.sequence += 1
-        self.emit(
-            {
-                "type": "joint_setpoint_applied",
-                "command_id": self.sequence,
-                "sim_time_s": now,
-                "target_positions_rad": positions,
-            }
-        )
-
     def set_gripper(self, width_m):
         self.robot.set_gripper(width_m)
 

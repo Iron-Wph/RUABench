@@ -1,0 +1,9 @@
+settings.json
+settings.*.json
+!settings.example.json
+logs/
+__pycache__/
+plan.csv
+episodes.csv
+summary.csv
+skydive.env

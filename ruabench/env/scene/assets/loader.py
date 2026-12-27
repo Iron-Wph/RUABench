@@ -11,6 +11,12 @@ import numpy as np
 from ruabench.core.config import configured_asset_root, keys, resource_root_path
 from ruabench.env.scene.assets import geometry as assets_geometry
 from ruabench.env.scene.assets.colliders import simplify_instance_colliders
+from ruabench.env.scene.assets.realtime_colliders import (
+    add_collider_overlay,
+    collider_selection,
+    resolve_realtime_collider_overlay,
+    validate_realtime_colliders,
+)
 
 _fibonacci_sphere_directions = assets_geometry.fibonacci_sphere_directions
 _hull_directions = assets_geometry.hull_directions
@@ -26,6 +32,15 @@ _HULL_DIRECTIONS = assets_geometry.HULL_DIRECTIONS
 
 def asset_root():
     return configured_asset_root() or resource_root_path() / "assets"
+
+
+def _asset_path(path):
+    """Map paths from the legacy package layout to the configured asset root."""
+    path = Path(path)
+    packaged = Path(__file__).resolve().parents[3] / "resources/assets"
+    if path.is_relative_to(packaged):
+        return asset_root() / path.relative_to(packaged)
+    return path
 
 
 def apply_asset_overrides(entities, selections):
@@ -58,6 +73,7 @@ def apply_asset_overrides(entities, selections):
         "passive_contacts",
         "conveyor_contact_lod",
         "contact_offset_m",
+        "realtime_collider",
         "simplify_convex_collider",
         "simplify_convex_max_directions",
         "simplify_convex_parts",
@@ -81,6 +97,7 @@ def apply_asset_overrides(entities, selections):
         if old.role in {"robot", "conveyor"}:
             raise ValueError(f"asset override does not support {old.role}")
         parameters = {k: v for k, v in old.parameters.items() if k in contact_keys}
+        # Keep the task's collider role unless the replacement explicitly chooses another.
         parameters.update(selection["parameters"])
         # Support IDs are scene-instance wiring, not reusable asset geometry.
         # A coupon recipe's dest0 default must not hide work1's dest1 sensor.
@@ -213,10 +230,11 @@ class AssetDefinition:
 
 
 class AssetResolver:
+    asset_path = staticmethod(_asset_path)
+
     def resolve(self, entity, *, files=False):
         """Resolve explicit USD paths; files=True is reserved for offline resource checks."""
         parameters = dict(entity.parameters)
-        packaged = Path(__file__).resolve().parents[3] / "resources/assets"
         if parameters.get("visual_usd_path"):
             visual = Path(parameters["visual_usd_path"])
             if not visual.is_absolute():
@@ -229,14 +247,10 @@ class AssetResolver:
                     )
                     / visual
                 )
-            if visual.is_relative_to(packaged):
-                visual = asset_root() / visual.relative_to(packaged)
-            parameters["visual_usd_path"] = str(visual.resolve())
+            parameters["visual_usd_path"] = str(_asset_path(visual).resolve())
         path = parameters.get("usd_path")
         if path is not None:
-            path = Path(path)
-            if path.is_relative_to(packaged):
-                path = asset_root() / path.relative_to(packaged)
+            path = _asset_path(path)
         asset = AssetDefinition(entity.kind, parameters, path)
         if files and entity.role != "robot" and not parameters.get("reuse_prim"):
             if path is None:
@@ -311,6 +325,88 @@ def _simplify_instance_colliders(stage, root, bodies, parameters):
     )
 
 
+class OfflineColliderPolicy:
+    """Use the task's existing fitting parameters and USD scene references.
+
+    ``load_entity`` and ``load_import`` run when a USD is first referenced. ``fit_instance``
+    runs later, before contact offsets and materials are applied, and runs again on cloned
+    or kept entities, so overrides must be safe to repeat.
+    """
+
+    uses_realtime_colliders = False
+
+    def load_entity(self, stage, path, source, parameters, *, position, orientation):
+        return bind_reference(stage, path, source, position=position, orientation=orientation)
+
+    def fit_instance(self, stage, root, bodies, parameters):
+        return _simplify_instance_colliders(stage, root, bodies, parameters)
+
+    def load_import(
+        self,
+        loader,
+        asset_path,
+        prim_path,
+        *,
+        realtime_collider=None,
+        realtime_asset_path=None,
+        **options,
+    ):
+        return loader.load(asset_path, prim_path, **options)
+
+
+class RealtimeColliderPolicy(OfflineColliderPolicy):
+    """Compose the selected prebuilt layer over the source USD without fitting at runtime."""
+
+    uses_realtime_colliders = True
+    selection = staticmethod(collider_selection)
+
+    def __init__(self, pack_version=None):
+        self.pack_version = pack_version
+
+    def validate_scene(self, entities, scene_imports):
+        version = validate_realtime_colliders(
+            entities, AssetResolver(), scene_imports, pack_version=self.pack_version
+        )
+        if version is not None:
+            self.pack_version = version
+
+    def _overlay(self, source, parameters):
+        return resolve_realtime_collider_overlay(
+            source, self.selection(parameters), pack_version=self.pack_version
+        )
+
+    def load_entity(self, stage, path, source, parameters, *, position, orientation):
+        return bind_reference(
+            stage,
+            path,
+            source,
+            position=position,
+            orientation=orientation,
+            collider_overlay=self._overlay(source, parameters),
+        )
+
+    def load_import(self, loader, asset_path, prim_path, **options):
+        alternate = options.pop("realtime_asset_path", None)
+        if alternate and not options.get("visual_only"):
+            asset_path = alternate
+        overlay = self._overlay(asset_path and _asset_path(asset_path), options)
+        options.pop("realtime_collider", None)
+        return loader.load(asset_path, prim_path, collider_overlay=overlay, **options)
+
+    def fit_instance(self, stage, root, bodies, parameters):
+        # Rebinding a cloned prim must leave its already composed shapes intact.
+        return None
+
+
+def collider_policy_for_mode(mode: str, *, pack_version=None) -> OfflineColliderPolicy:
+    """Select from the resolved execution mode, including scaled realtime presets."""
+    if mode == "offline":
+        return OfflineColliderPolicy()
+    if mode == "realtime":
+        return RealtimeColliderPolicy(pack_version)
+    raise ValueError(f"Expected offline or realtime mode, got {mode!r}")
+
+
 def tighten_default_contact_offsets(root, target_offset=0.002):
     """Set a smaller contact shell where the asset has no authored offset."""
     from pxr import Sdf, Usd, UsdPhysics
@@ -332,7 +428,7 @@ def tighten_default_contact_offsets(root, target_offset=0.002):
         prim.CreateAttribute("physxCollision:contactOffset", Sdf.ValueTypeNames.Float).Set(desired)
 
 
-def apply_instance_physics(stage, path, parameters, *, dynamic):
+def apply_instance_physics(stage, path, parameters, *, dynamic, collider_policy=None):
     """Author overrides on this scene instance; never edit a referenced layer."""
     from pxr import Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
 
@@ -364,23 +460,26 @@ def apply_instance_physics(stage, path, parameters, *, dynamic):
         api.CreateRigidBodyEnabledAttr(True)
         api.CreateKinematicEnabledAttr(False)
         bodies = [root]
+        has_realtime_overlay = bool(
+            getattr(collider_policy, "uses_realtime_colliders", False)
+            and root.GetCustomDataByKey("ruabench:realtime_collider")
+        )
         for prim in Usd.PrimRange(root):
             if prim.GetTypeName() == "Mesh" and prim.HasAPI(UsdPhysics.CollisionAPI):
-                if (
-                    preserve_colliders
-                    and not UsdPhysics.CollisionAPI(prim).GetCollisionEnabledAttr().Get()
-                ):
-                    # A rotating visual mesh must not retain a PhysX shape:
-                    # editing its SDF transform can invalidate tensor views,
-                    # even when the imported collision was marked disabled.
-                    prim.RemoveAPI(UsdPhysics.CollisionAPI)
-                    prim.RemoveAPI(UsdPhysics.MeshCollisionAPI)
+                if (preserve_colliders or has_realtime_overlay) and not UsdPhysics.CollisionAPI(
+                    prim
+                ).GetCollisionEnabledAttr().Get():
+                    if preserve_colliders:
+                        # A rotating visual mesh must not retain a PhysX shape:
+                        # editing its SDF transform can invalidate tensor views,
+                        # even when the imported collision was marked disabled.
+                        prim.RemoveAPI(UsdPhysics.CollisionAPI)
+                        prim.RemoveAPI(UsdPhysics.MeshCollisionAPI)
                     continue
                 collision = UsdPhysics.MeshCollisionAPI.Apply(prim)
-                if not preserve_colliders or collision.GetApproximationAttr().Get() in (
-                    None,
-                    "none",
-                ):
+                if (
+                    not preserve_colliders and not has_realtime_overlay
+                ) or collision.GetApproximationAttr().Get() in (None, "none"):
                     collision.CreateApproximationAttr("convexDecomposition")
     if parameters.get("disable_visual_mesh_colliders", False):
         all_cols = [prim for prim in Usd.PrimRange(root) if prim.HasAPI(UsdPhysics.CollisionAPI)]
@@ -431,7 +530,9 @@ def apply_instance_physics(stage, path, parameters, *, dynamic):
             if approx_attr and approx_attr.Get() == "sdf":
                 prim.RemoveAppliedSchema("PhysxSDFMeshCollisionAPI")
                 UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr().Set(replace_sdf)
-    _simplify_instance_colliders(stage, root, bodies, parameters)
+    if collider_policy is None:
+        collider_policy = OfflineColliderPolicy()
+    collider_policy.fit_instance(stage, root, bodies, parameters)
     recessed_z = parameters.get("prune_recessed_colliders_z_window_m")
     if recessed_z is not None and parameters.get("parts"):
         z_lo, z_hi = float(recessed_z[0]), float(recessed_z[1])
@@ -627,6 +728,7 @@ class UsdAssetLoader:
         rotate_z_degrees=0,
         visual_only=False,
         disabled_graphs=(),
+        collider_overlay=None,
     ):
         from math import isfinite
 
@@ -651,12 +753,7 @@ class UsdAssetLoader:
             ):
                 raise ValueError("disabled_graphs must contain relative USD paths")
 
-        asset_path = Path(asset_path)
-        # Legacy package-resource paths still refer to external USD binaries;
-        # keep upstream's direct import instead of restoring a runtime preflight.
-        packaged = Path(__file__).resolve().parents[3] / "resources/assets"
-        if asset_path.is_relative_to(packaged):
-            asset_path = asset_root() / asset_path.relative_to(packaged)
+        asset_path = _asset_path(asset_path)
         cached_info = (
             self._visual_only_cached_usd(asset_path, source_prim, build=False)
             if visual_only
@@ -698,6 +795,8 @@ class UsdAssetLoader:
             )
             if not ok:
                 raise RuntimeError(f"failed to reference USD: {asset_path}")
+            if collider_overlay is not None and not visual_only:
+                add_collider_overlay(asset.GetPrim(), collider_overlay, source_prim)
             if visual_only:
                 rel_cols, rel_bods = self._strip_visual_only_subtree(asset.GetPrim())
                 prefix = prim_path + "/Asset"
@@ -895,7 +994,14 @@ def transform(prim, position=(0, 0, 0), quaternion=(1, 0, 0, 0), scale=None):
 
 
 def bind_reference(
-    stage, path, source, source_prim=None, position=(0, 0, 0), orientation=(1, 0, 0, 0)
+    stage,
+    path,
+    source,
+    source_prim=None,
+    position=(0, 0, 0),
+    orientation=(1, 0, 0, 0),
+    *,
+    collider_overlay=None,
 ):
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
@@ -910,6 +1016,8 @@ def bind_reference(
     root.GetReferences().AddReference(reference, source_prim or Sdf.Path.emptyPath)
     if not root.GetTypeName():
         raise ValueError(f"Invalid USD reference: {source} {source_prim}")
+    if collider_overlay is not None:
+        add_collider_overlay(root, collider_overlay, source_prim)
     transform(root, position, quaternion=orientation)
     # World-anchored joints need placement in world coordinates.
     cache = UsdGeom.XformCache()

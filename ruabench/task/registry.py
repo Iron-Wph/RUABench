@@ -11,10 +11,7 @@ from ruabench.task.base import BaseTask as BaseTask
 from ruabench.task.shared import declarations
 
 __all__ = [
-    "ACTIVE_TASK_IDS",
-    "TASK_CATALOGUE",
     "TASK_IDS",
-    "TASK_NUMBERS",
     "create_task",
     "public_task_id",
     "resolve_task_id",
@@ -31,7 +28,7 @@ __all__ = [
 TASK_CATALOGUE = json.loads(Path(__file__).with_name("catalogue.json").read_text(encoding="utf-8"))
 TASK_NUMBERS = {row["task_id"]: row["number"] for row in TASK_CATALOGUE}
 _TASKS_BY_NUMBER = {row["number"]: row["task_id"] for row in TASK_CATALOGUE}
-TASK_IDS = ACTIVE_TASK_IDS = tuple(TASK_NUMBERS)
+TASK_IDS = tuple(TASK_NUMBERS)
 _TASK_CLASSES = {row["task_id"]: row["class"] for row in TASK_CATALOGUE}
 _TASK_CONFIGS = {row["task_id"]: row["config"] for row in TASK_CATALOGUE}
 

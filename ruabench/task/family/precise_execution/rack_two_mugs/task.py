@@ -90,7 +90,6 @@ class Task(WeightedSubtaskScore, ContinuousTask):
         "mug_variants",
         "belt_speed_m_s",
         "departure_y_m",
-        "pickup_ready_y_m",
         "cup_x_m",
         "lead_cup_y_m",
         "cup_spacing_y_m",
@@ -120,13 +119,10 @@ class Task(WeightedSubtaskScore, ContinuousTask):
             if peg not in PEG_PROFILES:
                 raise ValueError(f"Unsupported reference peg: {peg}")
         _validate_range(self.config.belt_speed_m_s, "belt_speed_m_s", positive=True)
-        for key in ("departure_y_m", "pickup_ready_y_m"):
-            try:
-                as_float(self.config[key], key)
-            except ValueError:
-                raise ValueError(f"{key} must be finite") from None
-        if self.config.pickup_ready_y_m >= self.config.departure_y_m:
-            raise ValueError("pickup_ready_y_m must precede departure_y_m")
+        try:
+            as_float(self.config.departure_y_m, "departure_y_m")
+        except ValueError:
+            raise ValueError("departure_y_m must be finite") from None
         _validate_range(self.config.cup_x_m, "cup_x_m")
         lead_lo, lead_hi = _validate_range(self.config.lead_cup_y_m, "lead_cup_y_m")
         gap_lo, _ = _validate_range(self.config.cup_spacing_y_m, "cup_spacing_y_m", positive=True)
@@ -266,7 +262,11 @@ class Task(WeightedSubtaskScore, ContinuousTask):
         reserved.append([[rx - 0.20, ry - 0.18], [rx + 0.20, ry + 0.18]])
         spec["reserved_xy_m"] = reserved
         entities, record = sample_background_clutter(
-            scene.entities, spec, self.episode_seed, self.task_id
+            scene.entities,
+            spec,
+            self.episode_seed,
+            self.task_id,
+            realtime_colliders=self.uses_realtime_colliders,
         )
         self.sampled["background_clutter"] = record
         return replace(scene, entities=entities, sampled=dict(self.sampled))

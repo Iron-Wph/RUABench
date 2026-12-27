@@ -24,7 +24,6 @@ parameters:
   mechanism_kind: route
   probe_mapping: true
   release_s: 30.0
-  probe_release_delay_s: 5.0
   drop_position:
   - 0.17
   - 0.1

@@ -7,11 +7,23 @@ import os
 import time
 
 from ruabench.core.state import state_json as state_json
-from ruabench.core.task_contract import task_contract
-
-from .cameras import CameraSensor
 
 VK_ERROR_NOT_PERMITTED_EXT = -1000174001
+
+
+def capture_view(renderer, slot_index, view):
+    """Capture a single slot in the legacy observation format."""
+    import numpy as np
+
+    image = {"rgb": renderer.snapshot(slot_index, view)}
+    if renderer.depth_buffers is not None:
+        depth = renderer.snapshot_depth(slot_index, view).astype(np.float32, copy=False)
+        if depth.ndim == 2:
+            depth = depth[..., None]
+        valid = np.isfinite(depth) & (depth > 0)
+        depth[~valid] = 0
+        image.update(depth=depth, depth_valid=valid)
+    return image
 
 
 def local_prim_path(path, namespace):
@@ -71,7 +83,7 @@ def _robot_observation(self, slot, arm_id=None):
 
 
 def _view_observation(self, slot, view):
-    return CameraSensor.capture_view(self.renderer, slot.index, view)
+    return capture_view(self.renderer, slot.index, view)
 
 
 def observation_spec(self):
@@ -166,7 +178,7 @@ def _build_renderer(self, settings, poses):
     has_incompatible_processors = any(
         not getattr(processor, "supports_grouped_rgbd_views", False)
         for slot in self.slots
-        for processor in task_contract(slot.task).frame_processors
+        for processor in slot.task.frame_processors
     )
     group_rgbd_views = os.environ.get(
         "RUABENCH_EXPERIMENTAL_GROUP_RGBD_VIEWS", "0"
@@ -313,7 +325,7 @@ def _update_state(self, dt, *, advance_process=True, process_dt=None):
 
 def _augment_snapshot(self, slot):
     """Attach task-specific measurements to the local snapshot used for scoring."""
-    augment = task_contract(slot.task).augment_snapshot
+    augment = slot.task.augment_snapshot
     if augment is not None:
         slot.state = augment(slot.state, slot.world, slot.offset)
 
@@ -372,11 +384,11 @@ def project_capture_visuals(self, dt):
     """Project task geometry at the exposure time when no frame processor owns it."""
     for slot in self.slots:
         terminal_time = slot.start_step * dt + slot.terminal_state.get("sim_time_s", -1)
-        contract = task_contract(slot.task)
+        task = slot.task
         if (
             slot.active or abs(terminal_time - self.steps * dt) < dt / 2
-        ) and not contract.frame_processors:
-            commands = contract.visual_commands_at_capture
+        ) and not task.frame_processors:
+            commands = task.visual_commands_at_capture
             if commands is not None:
                 slot.world.apply_devices(commands(slot.state))
 
@@ -385,10 +397,10 @@ def render_frame_processors(self):
     """Freeze task display state with each submitted render snapshot."""
     snapshots = []
     for slot in self.slots:
-        contract = task_contract(slot.task)
-        processors = contract.frame_processors
+        task = slot.task
+        processors = task.frame_processors
         if processors:
-            capture_visuals = contract.visual_commands_at_capture
+            capture_visuals = task.visual_commands_at_capture
             if capture_visuals is not None:
                 slot.world.apply_devices(capture_visuals(slot.state))
             snapshots.extend(processor.snapshot() for processor in processors)

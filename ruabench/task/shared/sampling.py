@@ -4,12 +4,7 @@ from typing import TypeVar
 
 import numpy as np
 
-__all__ = [
-    "T",
-    "choose",
-    "uniform",
-    "validate_position_ranges",
-]
+__all__ = ["T", "choose", "uniform"]
 
 
 T = TypeVar("T")

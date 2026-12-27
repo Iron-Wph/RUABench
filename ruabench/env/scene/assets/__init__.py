@@ -11,6 +11,7 @@ from ruabench.env.scene.assets.loader import (
 from ruabench.env.scene.assets.loader import apply_instance_physics as apply_instance_physics
 from ruabench.env.scene.assets.loader import asset_root as asset_root
 from ruabench.env.scene.assets.loader import bind_reference as bind_reference
+from ruabench.env.scene.assets.loader import collider_policy_for_mode as collider_policy_for_mode
 from ruabench.env.scene.assets.loader import describe as describe
 from ruabench.env.scene.assets.loader import expand_entity as expand_entity
 from ruabench.env.scene.assets.loader import inside as inside
@@ -35,6 +36,7 @@ __all__ = [
     "apply_instance_physics",
     "asset_root",
     "bind_reference",
+    "collider_policy_for_mode",
     "describe",
     "expand_entity",
     "inside",

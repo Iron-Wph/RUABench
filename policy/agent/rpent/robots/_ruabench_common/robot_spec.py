@@ -93,7 +93,7 @@ def _infer_difficulty(mode, time_scale):
 
 def _add_cli_args(parser, use_dashboard, *, tactile_default=False):
     # RUABench full-run budget; keep the native task deadline independent.
-    parser.set_defaults(max_turns=100, planner_timeout_s=4800)
+    parser.set_defaults(max_turns=1000, planner_timeout_s=4800)
     parser.add_argument(
         "--env-endpoint",
         help="Borrow an existing RUABench endpoint; otherwise start an owned environment",

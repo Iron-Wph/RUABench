@@ -30,7 +30,7 @@ from ruabench.task.shared.scoring import score_subtasks
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.substep_guards import substep_local_position
 
-__all__ = ["Task", "WaterDispenserModel", "WaterDispenserTask"]
+__all__ = ["Task"]
 
 # Physically controlled fill-and-deliver process for a drinking-water dispenser.
 #
@@ -768,7 +768,6 @@ class Task(WaterDispenserTask):
         super().sample_episode(seed)
         self.dispenser_offset = (0.0, 0.0)
         self.dispenser_yaw = 0.0
-        self.dispenser_transfer_height = None
         self._spill_patch_position = None
         if not self.layout_enabled:
             return
@@ -804,17 +803,8 @@ class Task(WaterDispenserTask):
                     as_float(yaw, "yaw_rad")
                 except ValueError:
                     raise ValueError("dispenser layout yaw_rad must be finite") from None
-                height = layout.get("cup_transfer_height_m")
-                if height is not None:
-                    try:
-                        as_float(height, "cup_transfer_height_m", positive=True)
-                    except ValueError:
-                        raise ValueError(
-                            "cup_transfer_height_m must be positive and finite"
-                        ) from None
             layout = self.rng.choice(layouts)
             self.dispenser_yaw = layout.get("yaw_rad", 0.0)
-            self.dispenser_transfer_height = layout.get("cup_transfer_height_m")
             self.dispenser_offset = self._offset_from_anchor(
                 self.dispenser_offset, layout.station_xy_m, base[self.config.station_id]
             )

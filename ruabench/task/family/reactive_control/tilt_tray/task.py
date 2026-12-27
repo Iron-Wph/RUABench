@@ -27,50 +27,32 @@ class TrayBallTask(BaseTask):
     instruction = instruction_template("B-TRAY-BALL-01")
     config_fields = frozenset(
         [
-            "approach_speed_m_s",
             "arm_ids",
-            "arrival_settle_s",
             "ball_radius_m",
             "balls",
-            "conveyor_approach_speed_m_s",
-            "conveyor_acceleration_m_s2",
-            "conveyor_brake_distance_m",
             "conveyor_speed_m_s",
             "entities",
             "episode_state",
             "floor_height_m",
-            "grasp_closed_width_m",
-            "grasp_closing_effort_n",
-            "grasp_loss_grace_s",
-            "grasp_open_width_m",
-            "grasp_points_m",
             "height_tolerance_m",
             "initial_jitter_xy_m",
             "insert_bottom_z_m",
-            "insert_corner_radius_m",
             "level_tolerance_rad",
             "lift_clearance_m",
-            "lift_speed_m_s",
             "lost_height_m",
             "minimum_feed_distance_m",
             "outbound_distance_m",
-            "outbound_speed_m_s",
-            "park_height_m",
             "pickup_position_m",
             "pickup_tolerance_m",
             "release_dwell_s",
             "required_dwell_s",
-            "return_speed_m_s",
             "return_support_min_n",
             "robot_clearance_m",
             "settled_speed_m_s",
-            "start_bottom_corner_radius_m",
             "start_bottom_half_xy_m",
             "start_depth_m",
             "start_top_offset_m",
-            "launch_tilt_rad",
             "single_ball_capture_dwell_s",
-            "start_top_corner_radius_m",
             "start_top_half_xy_m",
             "target_bottom_radius_m",
             "target_depth_m",
@@ -105,7 +87,6 @@ class TrayBallTask(BaseTask):
             "arm_ids",
             "initial_jitter_xy_m",
             "pickup_position_m",
-            "grasp_points_m",
             "tray_inner_half_xy_m",
             "tray_floor_half_xy_m",
             "start_top_half_xy_m",
@@ -133,10 +114,8 @@ class TrayBallTask(BaseTask):
             raise ValueError("start well requires a solid backward slope")
         if c.floor_height_m - max(c.start_depth_m, c.target_depth_m) <= c.insert_bottom_z_m:
             raise ValueError("pockets must leave a solid base")
-        if not 0 < c.grasp_closed_width_m < c.grasp_open_width_m <= 0.088:
-            raise ValueError("invalid grip widths")
-        if len(c.pickup_position_m) != 3 or set(c.grasp_points_m) != {"left", "right"}:
-            raise ValueError("declare pickup and grip points")
+        if len(c.pickup_position_m) != 3:
+            raise ValueError("declare pickup position")
         for b in c.balls:
             if len(b.initial_xy_m) != 2 or len(b.target_xy_m) != 2 or len(b.colour_rgb) != 3:
                 raise ValueError("invalid ball specification")

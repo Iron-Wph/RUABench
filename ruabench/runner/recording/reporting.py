@@ -2,30 +2,39 @@
 
 from __future__ import annotations
 
-import copy
 import errno
 import json
 import os
 import shutil
 import time
 from dataclasses import asdict, replace
-from pathlib import Path
 
+from ruabench.core.io import write_json_atomic
 from ruabench.core.language import episode_instruction, episode_language, task_language
 from ruabench.core.native import load_optional
 from ruabench.core.state import copy_state_fields
-from ruabench.core.task_contract import TaskStatus
 from ruabench.runner.evaluation.metrics.episode_metrics import (
     TASK_TERMINALS,
     EpisodeMetrics,
-    write_json_atomic,
 )
 from ruabench.runner.evaluation.metrics.usage import resolve_method_kind
 from ruabench.runner.recording.eval_layout import trial_task_id
+from ruabench.task.base import TaskStatus
 from ruabench.task.shared.scoring import task_score_weights
 
 _FAST_STATE = load_optional("_fast_state")
 _copy_plain = _FAST_STATE.copy_plain if _FAST_STATE is not None else None
+
+
+def collider_metadata(config, policy=None):
+    """Report the episode selection, or the pack used across a full session."""
+    run = getattr(config, "run", None)
+    if getattr(run, "mode", None) == "realtime":
+        return {
+            "collider_pack_version": getattr(policy, "pack_version", None)
+            or getattr(run, "collider_pack_version", None)
+        }
+    return {}
 
 
 def _copy_terminal_state(state):
@@ -55,30 +64,6 @@ def write_episode_result(path, task, result, *, summary=None):
     if summary is not None:
         summary.update(fields)
     return report
-
-
-def robot_report_fields(config, robot_state):
-    """Keep robot identity explicit without inventing gripper measurements for hands."""
-    arms = config.get("arms") if hasattr(config, "get") else getattr(config, "arms", None)
-    primary = next(iter(arms.values())) if arms else config
-    asset = (
-        primary.get("usd_path") if hasattr(primary, "get") else getattr(primary, "usd_path", None)
-    )
-    if not asset:
-        raise ValueError("robot report requires the configured robot USD asset")
-    profile = (
-        primary.get("name", "panda")
-        if hasattr(primary, "get")
-        else getattr(primary, "name", "panda")
-    )
-    return {
-        "robot_asset": str(Path(asset).resolve()),
-        "robot_profile": profile,
-        "final_hand": robot_state["hand_position"],
-        "final_finger_mid": robot_state.get("finger_mid_position"),
-        "final_hand_quaternion": robot_state["hand_quaternion"],
-        "final_robot_state": copy.deepcopy(robot_state),
-    }
 
 
 def publish_eval_layout(slot, directory):
@@ -118,19 +103,19 @@ def video_reports(slot):
 class EpisodeReporter:
     """Own episode archiving, slot finalization, metrics persistence, and report generation."""
 
-    def __init__(self, env):
+    def __init__(self, env, *, summarize):
         self.env = env
+        self.summarize = summarize
 
     def archive_before_reset(self, slot):
-        env = self.env
         if slot.log is None:
             return
         directory = slot.output / "episodes" / slot.episode_id
         directory.mkdir(parents=True, exist_ok=True)
         if slot.active:
             slot.metrics.stop = time.monotonic()
-        env._save_metrics(slot, "reset" if slot.active else slot.outcome)
-        env._publish_eval_layout(slot, directory)
+        self.save_metrics(slot, "reset" if slot.active else slot.outcome)
+        publish_eval_layout(slot, directory)
 
     def save_reset_sample(self, slot):
         if slot.log is None:
@@ -251,7 +236,7 @@ class EpisodeReporter:
         raise ValueError("unknown or reset episode_id")
 
     def new_episode_metrics(self, config):
-        kind = self.env._method_kind(config)
+        kind = self.method_kind(config)
         return EpisodeMetrics(
             method_kind=kind,
             track_subtasks=config.run.get("mode") == "realtime" or kind in {"vla", "wam"},
@@ -262,17 +247,17 @@ class EpisodeReporter:
         return resolve_method_kind(
             config.run.get("evaluation_method_kind"),
             method=config.run.get("evaluation_method"),
-            factory=env._policy_factory(),
-            controller=env._controller_name(),
+            factory=env.rollout_runner.policy_factory(),
+            controller=env.rollout_runner.controller_name(),
         )
 
-    def episode_metrics(self, slot, outcome, instruction_fn=episode_instruction):
+    def episode_metrics(self, slot, outcome):
         env = self.env
         config = slot.config or env.config
-        controller = slot.metrics.controller or env._controller_name()
+        controller = slot.metrics.controller or env.rollout_runner.controller_name()
         if env._policy_router is not None:
             env._policy_router.apply_metrics(env.slots)
-        factory = env._policy_factory()
+        factory = env.rollout_runner.policy_factory()
         method = config.run.get("evaluation_method") or (
             factory if isinstance(factory, str) else controller
         )
@@ -282,19 +267,20 @@ class EpisodeReporter:
             scene=config.environment.scene.kind,
             seed=slot.seed,
             method=method,
-            instruction=instruction_fn(slot.task),
+            instruction=episode_instruction(slot.task),
             budget={
                 "max_env_steps": config.run.max_env_steps,
                 "max_sim_time_s": config.run.max_sim_time_s,
                 "mode": config.run.mode,
             },
             execution={
-                "time_scale": env._resolve_run_clock(config.run).time_scale,
+                "time_scale": env.clock.time_scale,
+                **collider_metadata(config),
                 "physics_hz": config.environment.simulation.physics_hz,
                 "control_hz": config.run.control_hz,
                 "camera_hz": config.environment.camera.frequency_hz,
                 "max_lag_s": config.run.max_lag_s,
-                "max_image_age_s": env._resolve_run_clock(config.run).image_age_budget_s(
+                "max_image_age_s": env.clock.image_age_budget_s(
                     config.run.max_lag_s, config.run.get("max_image_age_s")
                 ),
                 **(
@@ -319,10 +305,9 @@ class EpisodeReporter:
             record["infrastructure_reason"] = slot.infrastructure_reason
         return record
 
-    def save_metrics(self, slot, outcome, summarize):
-        env = self.env
+    def save_metrics(self, slot, outcome):
         path = slot.output / "episodes" / slot.episode_id / "episode_metrics.json"
-        record = env._episode_metrics(slot, outcome)
+        record = self.episode_metrics(slot, outcome)
         if slot.metrics.track_subtasks:
             record.setdefault("timing", {}).update(
                 terminal_sim_s=(slot.terminal_state or {}).get("sim_time_s")
@@ -347,8 +332,8 @@ class EpisodeReporter:
                     "timed_requests": len(wall),
                     "server_timed_requests": len(inference),
                 },
-                model_request_wall_s=summarize(wall),
-                model_inference_s=summarize(inference),
+                model_request_wall_s=self.summarize(wall),
+                model_inference_s=self.summarize(inference),
             )
         write_json_atomic(path, record)
         return record
@@ -456,10 +441,10 @@ class EpisodeReporter:
 
     def invalidate_overrun(self, error):
         env = self.env
-        env.invalidate_remaining(str(error), reason=error.reason)
+        self.invalidate_remaining(str(error), reason=error.reason)
         for slot in env.slots:
             if slot.active:
-                env.finish_slot(slot, "infrastructure_invalid", False)
+                self.finish_slot(slot, "infrastructure_invalid", False)
 
     def record_readiness(self):
         from PIL import Image
@@ -491,15 +476,7 @@ class EpisodeReporter:
         }
         (env.output / "readiness.json").write_text(json.dumps(ready, default=str, indent=2))
 
-    def write_report(
-        self,
-        started,
-        cleanup_errors,
-        *,
-        task_language=task_language,
-        episode_instruction=episode_instruction,
-        summarize,
-    ):
+    def write_report(self, started, cleanup_errors):
         """Save measurements and per-environment results after the episode and resource cleanup."""
         env = self.env
         if (
@@ -516,7 +493,7 @@ class EpisodeReporter:
         meter = env.resource_meter
         start_s = float("inf") if env.epoch is None else env.epoch
         end_s = start_s + env.wall_s
-        clock = env._resolve_run_clock()
+        clock = env.clock
         sim_time_s = env.steps / env.config.environment.simulation.physics_hz
         difficulty = clock.difficulty()
         identity = {"task_id": trial_task_id(env.config)}
@@ -556,6 +533,7 @@ class EpisodeReporter:
             "max_env_steps": getattr(env.config.run, "max_env_steps", None),
             "mode": clock.mode,
             "difficulty": difficulty,
+            **collider_metadata(env.config, getattr(env, "collider_policy", None)),
             "sim_time_s": sim_time_s,
             "wall_time_s": env.wall_s,
             "rtf": clock.rtf(sim_time_s, env.wall_s),
@@ -614,7 +592,7 @@ class EpisodeReporter:
                 else 0
             ),
             "image_age_s": (
-                summarize(env.renderer.image_ages_s) if env.renderer is not None else {}
+                self.summarize(env.renderer.image_ages_s) if env.renderer is not None else {}
             ),
             "max_pending_image_age_s": (
                 env.renderer.max_pending_image_age_s if env.renderer is not None else None
@@ -634,8 +612,8 @@ class EpisodeReporter:
         if env.profiled:
             data.update(
                 startup_gc=env.startup_gc,
-                timings={k: summarize(v) for k, v in env.timings.items()},
-                absolute_clock_error_s=summarize([abs(v) for v in env.timings["lag_s"]]),
+                timings={k: self.summarize(v) for k, v in env.timings.items()},
+                absolute_clock_error_s=self.summarize([abs(v) for v in env.timings["lag_s"]]),
                 timed_resources=meter.summary(start_s=start_s, end_s=end_s),
                 resources=meter.summary(),
             )
@@ -667,7 +645,7 @@ class EpisodeReporter:
         for slot in env.slots:
             directory = slot.output / "episodes" / slot.episode_id
             directory.mkdir(parents=True, exist_ok=True)
-            layout_id = env._publish_eval_layout(slot, directory)
+            layout_id = publish_eval_layout(slot, directory)
             report = {
                 **({"layout_id": layout_id} if layout_id else {}),
                 **(
@@ -700,12 +678,13 @@ class EpisodeReporter:
                     if slot.actions is not None and slot.actions.allow_joint_abs_outside_limits
                     else {}
                 ),
-                "reply_to_action_s": summarize(slot.delays),
-                "observation_age_s": summarize(slot.ages),
-                "inference_s": summarize(slot.inference_times),
+                "reply_to_action_s": self.summarize(slot.delays),
+                "observation_age_s": self.summarize(slot.ages),
+                "inference_s": self.summarize(slot.inference_times),
                 **identity,
                 "mode": clock.mode,
                 "difficulty": difficulty,
+                **collider_metadata(slot.config or env.config),
                 "asset_selection": slot.config.task_groups.get("asset_selection")
                 if slot.config
                 else None,
@@ -713,9 +692,9 @@ class EpisodeReporter:
                 "sim_time_s": slot.terminal_state.get("sim_time_s", 0),
                 "rollout_eval_count": getattr(slot, "rollout_eval_count", 0),
                 "wall_time_s": slot.terminal_wall_s,
-                "videos": env._video_reports(slot),
+                "videos": video_reports(slot),
             }
-            record = env._save_metrics(slot, slot.outcome)
+            record = self.save_metrics(slot, slot.outcome)
             timing = record.get("timing") or {}
             if "model_requests" in timing:
                 report["inference_s"] = timing.get("model_request_wall_s")
@@ -774,7 +753,7 @@ class EpisodeReporter:
                 ),
             )
             if env._closed:
-                env._link_episode_outputs(slot)
+                self.link_episode_outputs(slot)
         (env.output / "result.json").write_text(json.dumps(data, indent=2))
         env._report_written = True
         return data

@@ -110,7 +110,7 @@ def episode_parser(*, method_kinds, difficulty_choices) -> argparse.ArgumentPars
     )
     parser.add_argument(
         "--variant",
-        help="select a variant embedded in task.yaml, for example dual_panda",
+        help="select a named variant from the task configuration",
     )
     parser.add_argument(
         "--asset-combination", help="pin a declared compatible combination for reproduction"

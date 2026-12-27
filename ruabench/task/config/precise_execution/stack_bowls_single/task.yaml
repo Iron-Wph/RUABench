@@ -17,11 +17,6 @@ parameters:
   - [0.09, 0.15]
   - [-0.47, -0.42]
   - [-0.84, -0.77]
-  # Logical tabletop regions; no visible or physical staging trays.
-  staging_positions_xy_m:
-    part0: [-0.2, -0.62]
-    part1: [-0.16, 0.22]
-    part2: [-0.2, 0.49]
 entities:
 - entity_id: table_support
   role: static
@@ -118,6 +113,7 @@ entities:
   - 0.8482
   asset: ../../../../../assets/objects/containers/serving_plate/blue_ring_130/parameters.yaml
   parameters:
+    realtime_collider: original
     support_contacts: []
     passive_contacts: true
     collider_contacts: false
@@ -138,6 +134,7 @@ entities:
   - 0.8482
   asset: ../../../../../assets/objects/containers/dishware/mug_blue_bands/parameters.yaml
   parameters:
+    realtime_collider: original
     support_contacts: []
     passive_contacts: true
     collider_contacts: false

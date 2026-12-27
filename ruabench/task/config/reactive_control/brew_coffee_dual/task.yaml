@@ -392,6 +392,7 @@ entities:
   - 0.804
   asset: ../../../../../assets/objects/containers/drinking_cup/ivory_blue/parameters.yaml
   parameters:
+    realtime_collider: serving
     simplify_convex_collider: true
 distractors:
   enabled: true

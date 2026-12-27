@@ -9,8 +9,6 @@ defaults:
   realtime_rendering: rendering/realtime_bimanual.yaml
   robot: robots/arx5_dual.yaml
 parameters:
-  connector_arm: right
-  washer_arm: left
   box_id: box
   hood_id: infeed_hood
   screen_id: order_screen
@@ -29,8 +27,6 @@ parameters:
   min_slot_separation_m: 0.105
   # Box-local coordinates (with box yaw = -90 deg: +X_local is upstream -Y_world,
   # -X_local is downstream +Y_world, -Y_local is robot-side -X_world).
-  connector_slot_box_m: [0.068, -0.045]
-  washer_slot_box_m: [-0.068, -0.045]
   connector_x_bounds_m: [0.003, 0.125]
   washer_x_bounds_m: [-0.125, -0.003]
   interior_half_y_m: 0.105
@@ -40,18 +36,12 @@ parameters:
   belt_speed_m_s: 0.048
   reach_y_m: [-0.62, 0.56]
   reveal_y_m: -0.38
-  washer_ready_y_m: -0.22
   reveal_dwell_s: 0.10
   window_s: 32.0
   minimum_travel_m: 0.25
   spare_move_tolerance_m: 0.030
   settled_speed_m_s: 0.05
   lost_height_m: 0.65
-  place_clearance_m: 0.085
-  place_clearance_by_role_m:
-    connector: 0.085
-    washer: 0.105
-  above_rim_clearance_m: 0.035
   required_dwell_s: 0.50
 entities:
 - entity_id: table

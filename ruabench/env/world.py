@@ -15,7 +15,6 @@ from ruabench.env.camera import CameraManager, CameraUtils
 from ruabench.env.robot import RobotManager
 from ruabench.env.scene.objects import SceneObject
 from ruabench.env.scene.scene_manager import (
-    ResetContext,
     SceneAppearance,
     SceneManager,
     scene_prim_path,
@@ -108,13 +107,14 @@ def _resolved_import_signatures(declarations, entity_specs, namespace):
 class IsaacWorld:
     BATCH_ENV_SPACING_M = 64.0
 
-    def __init__(self, config):
+    def __init__(self, config, *, collider_policy=None):
         self.config = config
         self._cache_step_config()
         self.output_dir = Path(config.output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.scene = SceneManager(
             config.scene,
+            collider_policy=collider_policy,
             contact_enabled=config.simulation.contact_sensor,
         )
         from ruabench.env.robot.manager import create_robot
@@ -176,10 +176,6 @@ class IsaacWorld:
         self._joint_control_steps = (
             self.config.simulation.physics_hz // self.config.robot.joint_control_hz
         )
-
-    @property
-    def finger_contact_paths(self):
-        return tuple(path for arm in self.robots.values() for path in arm.contact_paths)
 
     def get_robot(self, arm_id):
         return self.robots[arm_id]
@@ -266,9 +262,6 @@ class IsaacWorld:
     def entity_specs(self):
         return self.scene.entity_specs
 
-    def reset_context(self):
-        return ResetContext(self.scene)
-
     def build(self, spec, *, shared_sim=None, namespace=None, offset=(0, 0, 0), initialize=True):
         if self.config.simulation.device.startswith("cuda") and any(
             entity.role == "conveyor" for entity in spec.entities
@@ -336,7 +329,9 @@ class IsaacWorld:
         )
         source_namespace = scene.env_prim_paths[0]
         common_ids = {entity.entity_id for entity in SceneManager.batch_template(specs).entities}
-        template = IsaacWorld(worlds[0].config)
+        template = IsaacWorld(
+            worlds[0].config, collider_policy=worlds[0].scene.loader.collider_policy
+        )
         try:
             template.build(
                 SceneManager.place_spec(specs[0], source_namespace, (0, 0, 0)),
@@ -589,135 +584,6 @@ class IsaacWorld:
             restore(getattr(obj, field), state, obj.body_env_ids if field == "body" else None)
 
     @staticmethod
-    def _entity_prim_signature(entity, *, prim_path=None):
-        """Structural USD prim signature; ignores dynamic initial pose/task-only metadata."""
-        path = entity.prim_path if prim_path is None else prim_path
-        if entity.role in {"movable", "movable_container"}:
-            params = {
-                k: v
-                for k, v in (entity.parameters or {}).items()
-                if k
-                not in {
-                    "initial_orientation_wxyz",
-                    "order_interface",
-                    "order_size",
-                    "support_contacts",
-                    "grasp_offset_m",
-                    "grasp_local_offset_m",
-                    "grasp_arm_id",
-                    "grasp_arm_ids",
-                }
-            }
-            return (entity.entity_id, entity.role, entity.asset_id, path, params)
-        if entity.role == "conveyor":
-            params = {
-                k: v
-                for k, v in (entity.parameters or {}).items()
-                if k not in {"speed_m_s", "support_contacts"}
-            }
-            return (
-                entity.entity_id,
-                entity.role,
-                entity.asset_id,
-                path,
-                tuple(entity.position),
-                params,
-            )
-        return (
-            entity.entity_id,
-            entity.role,
-            entity.asset_id,
-            path,
-            tuple(entity.position),
-            entity.parameters,
-        )
-
-    @staticmethod
-    def _import_signatures(imports, entities, namespace):
-        from omegaconf import OmegaConf
-
-        positions = {e.entity_id: tuple(e.position) for e in entities}
-        sigs = []
-        paths = []
-        for declaration in imports or ():
-            data = (
-                OmegaConf.to_container(declaration, resolve=True)
-                if OmegaConf.is_config(declaration)
-                else dict(declaration)
-            )
-            prim_path = scene_prim_path(data["prim_path"], namespace)
-            paths.append(prim_path)
-            if "position_entity" in data:
-                data["position"] = positions.get(data["position_entity"])
-            sigs.append((prim_path, data))
-        return tuple(sigs), tuple(paths)
-
-    @staticmethod
-    def _plan_incremental_rebuild(
-        previous_specs,
-        previous_objects,
-        previous_imports,
-        new_entities,
-        new_imports,
-        *,
-        namespace,
-        entity_bindings=None,
-        appearance_roots=(),
-    ):
-        """Diff old vs new scene specs so unchanged prims and room imports stay mounted."""
-        bindings = dict(entity_bindings or {})
-        old_specs = {name: spec for name, spec in previous_specs.items() if spec.role != "robot"}
-        new_by_id = {e.entity_id: e for e in new_entities if e.role != "robot"}
-
-        removable = []
-        changed_paths = set()
-        kept_ids = set()
-
-        for name, old_spec in old_specs.items():
-            old_obj = previous_objects.get(name)
-            old_path = (
-                old_obj.prim_path if old_obj is not None else bindings.get(name, old_spec.prim_path)
-            )
-            new_spec = new_by_id.get(name)
-            if new_spec is not None:
-                new_path = bindings.get(name, new_spec.prim_path)
-                if IsaacWorld._entity_prim_signature(
-                    old_spec, prim_path=old_path
-                ) == IsaacWorld._entity_prim_signature(new_spec, prim_path=new_path):
-                    kept_ids.add(name)
-                    continue
-            changed_paths.add(old_path)
-            if name not in bindings and not (old_spec.parameters or {}).get("reuse_prim"):
-                removable.append(old_path)
-
-        for name, new_spec in new_by_id.items():
-            if name not in kept_ids:
-                changed_paths.add(bindings.get(name, new_spec.prim_path))
-
-        old_imp_sigs, old_imp_paths = IsaacWorld._import_signatures(
-            previous_imports, previous_specs.values(), namespace
-        )
-        new_imp_sigs, new_imp_paths = IsaacWorld._import_signatures(
-            new_imports, new_entities, namespace
-        )
-        all_imp_paths = set(old_imp_paths) | set(new_imp_paths)
-
-        def _overlaps(a, b):
-            return a == b or a.startswith(b + "/") or b.startswith(a + "/")
-
-        imports_changed = (old_imp_sigs != new_imp_sigs) or any(
-            _overlaps(path, imp_path) for path in changed_paths for imp_path in all_imp_paths
-        )
-        render_paths = set(changed_paths)
-        if imports_changed:
-            render_paths.update(all_imp_paths)
-
-        reset_appearance = imports_changed or any(
-            _overlaps(path, root) for path in render_paths for root in (appearance_roots or ())
-        )
-        return removable, render_paths, imports_changed, reset_appearance, kept_ids
-
-    @staticmethod
     def rebuild_batch(worlds, specs, env_ids, *, shared_sim, scene):
         """Replace selected assets, then restore every unaffected world's physical state.
 
@@ -801,7 +667,9 @@ class IsaacWorld:
             for path in removable:
                 shared_sim.stage.RemovePrim(path)
             world.scene = SceneManager(
-                world.config.scene, contact_enabled=world.config.simulation.contact_sensor
+                world.config.scene,
+                collider_policy=previous.loader.collider_policy,
+                contact_enabled=world.config.simulation.contact_sensor,
             )
             world.scene.bind_cloned_scene(
                 placed,
@@ -908,6 +776,11 @@ class IsaacWorld:
                 obj.body_index = obj.contact_index = 0
                 obj.body_batch_size = obj.contact_batch_size = 1
                 obj._env_ids = obj._contact_env_ids = None
+                obj._fast_row_i = obj._fast_contact_row_i = -1
+                obj._batch_reg = obj._batch_reg_offset = None
+                obj._batch_reg_gen = -1
+                obj._cpu_wrench_command = obj._cpu_wrench_fast = None
+                obj._cached_state_pair = obj._cached_dyn_pair = obj._cached_rc_pair = None
         IsaacWorld.bind_batch(worlds, scene)
         gc.collect()
         shared_sim.reset()
@@ -970,12 +843,6 @@ class IsaacWorld:
                 self.scene.update(dt, advance_process=False)
         if self.scene.contact_pairs is not None:
             self.scene.contact_pairs.reset_history()
-
-    def command_tool(self, entity_id, speed_m_s, duration_s):
-        tool = self.scene.objects[entity_id]
-        if not hasattr(tool, "command_pump"):
-            raise ValueError("entity does not expose an electric pump")
-        tool.command_pump(speed_m_s, duration_s)
 
     def apply_devices(self, commands):
         self.scene.apply_devices(commands)
@@ -1204,10 +1071,6 @@ class IsaacWorld:
     def capture(self):
         self._update_wrist_cameras()
         return self.camera.capture(self.sim, self.timings if self.profiled else None)
-
-    def prepare_recording(self):
-        self._update_wrist_cameras()
-        self.camera.warmup_for_recording(self.sim)
 
     def close(self):
         try:

@@ -337,6 +337,10 @@ class LegoConveyorPyramidTask(LegoPyramidTask):
         # Drops are checked on physical pieces before building the aliased state.
         pass
 
+    def visual_commands_at_reset(self, _state):
+        self.screen_page_applied = self.page
+        return super().visual_commands_at_reset(_state)
+
     def update(self, state, dt):
         entities = state["entities"]
         if self.stock.rows:
@@ -383,18 +387,7 @@ class LegoConveyorPyramidTask(LegoPyramidTask):
         page = self.page
         visuals = ()
         if page != self.screen_page_applied:
-            from ruabench.env.scene.scene_types import VisualCommand
-
-            page_clamped = min(max(int(page), 1), len(self.page_textures))
-            visuals = (
-                VisualCommand(
-                    "screen",
-                    "page",
-                    material_mode="texture",
-                    texture_path=self.page_textures[page_clamped - 1],
-                    color=(1.0, 1.0, 1.0),
-                ),
-            )
+            visuals = (self._screen_page_command(),)
             self.screen_page_applied = page
         substeps = getattr(self, "_ruabench_decimated_substeps", 1)
         carry_wrenches = (

@@ -875,17 +875,12 @@ class ConveyorToolboxTask(BaseTask):
         if delivery is not None:
             required = {
                 "stable_s",
-                "edge_margin_m",
                 "support_tolerance_m",
                 "support_force_min_n",
                 "release_contact_max_n",
-                "open_width_min_m",
                 "withdraw_distance_m",
                 "max_speed_m_s",
                 "max_angular_speed_rad_s",
-                "transfer_height_m",
-                "transfer_lane_y_m",
-                "release_gap_m",
             }
             if set(delivery) != required or any(
                 (
@@ -896,9 +891,7 @@ class ConveyorToolboxTask(BaseTask):
                 or v <= 0
                 for v in delivery.values()
             ):
-                raise ValueError(
-                    "delivery requires explicit positive finite scoring/planning settings"
-                )
+                raise ValueError("delivery requires explicit positive finite scoring settings")
             definitions = configured_entities(self.task_id, self.config.entities)
             pad = next((e for e in definitions if e.entity_id == "delivery_pad"), None)
             if (
@@ -907,10 +900,7 @@ class ConveyorToolboxTask(BaseTask):
                 or pad.parameters.get("contact_target") is not True
             ):
                 raise ValueError("delivery requires a static measured support entity")
-            if (
-                not 0.026 < delivery.open_width_min_m <= 0.088
-                or delivery.release_contact_max_n >= self.config.finger_force_min_n
-            ):
+            if delivery.release_contact_max_n >= self.config.finger_force_min_n:
                 raise ValueError("delivery release thresholds conflict with grasp thresholds")
 
     def sample_episode(self, seed):

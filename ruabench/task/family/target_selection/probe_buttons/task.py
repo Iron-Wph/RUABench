@@ -44,7 +44,6 @@ class Task(BaseTask):
             "mechanism_kind",
             "pickup_jitter_m",
             "probe_mapping",
-            "probe_release_delay_s",
             "release_s",
             "required_dwell_s",
             "reception",
@@ -64,10 +63,7 @@ class Task(BaseTask):
             as_bool(self.config.probe_mapping, "probe_mapping")
         except ValueError:
             raise ValueError("mapping probe requires routing task") from None
-        if any(
-            not isfinite(v) or v < 0
-            for v in (self.config.release_s, self.config.probe_release_delay_s)
-        ):
+        if not isfinite(self.config.release_s) or self.config.release_s < 0:
             raise ValueError("release times must be nonnegative")
         if len(self.config.drop_position) != 3 or any(
             not isfinite(v) for v in self.config.drop_position

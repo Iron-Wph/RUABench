@@ -25,22 +25,12 @@ from ruabench.task.shared.scoring.score_window import ScoreWindow
 
 __all__ = [
     "MUGS",
-    "RACKS",
-    "SourceMugHookTask",
-    "TRAYS",
     "Task",
-    "YAW",
-    "boundary_distance",
     "bundle",
     "geometry",
     "hanging_evidence",
-    "in_polygon",
-    "inverse_rotate",
-    "peg_index",
     "rotate",
     "target_pose",
-    "threaded_geometry",
-    "upper_edge",
 ]
 
 # Source-derived mug/rack geometry and released-hanging predicates for W-U07.

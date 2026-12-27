@@ -30,13 +30,7 @@ from ruabench.task.shared.scoring import (
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.substep_guards import substep_local_position
 
-__all__ = [
-    "DEFAULT_CONFIG",
-    "RustPicklingModel",
-    "RustPicklingTask",
-    "box_corners",
-    "transform",
-]
+__all__ = ["DEFAULT_CONFIG", "transform"]
 
 # Local surface model for the deliberately simplified rust-pickling benchmark.
 #
@@ -1161,8 +1155,6 @@ class RustPicklingTask(BaseTask):
         cached = getattr(self, "_cached_state_fields", None)
         if cached is not None and cached[0] == key:
             return cached[1]
-        from ruabench.task.base import copy_state_fields
-
         fields = {
             "process": {
                 **self.latest,
@@ -1173,7 +1165,6 @@ class RustPicklingTask(BaseTask):
             }
         }
         self._cached_state_fields = (key, fields)
-        self._cached_world_extra = (fields, copy_state_fields(fields))
         return fields
 
     @scored_evaluation

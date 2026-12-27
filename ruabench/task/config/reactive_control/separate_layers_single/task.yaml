@@ -153,8 +153,8 @@ distractors:
   enabled: true
   profile: background_clutter
   pool:
-  - ../../../shared/clutter/separation.yaml
-  - ../../../shared/clutter/laboratory.yaml
+  - ../../../shared/clutter/separation_source.yaml
+  - ../../../shared/clutter/laboratory_source.yaml
   exclude_assets:
   - computer_mouse_robodojo_00006
   - correction_tape_robodojo_clear

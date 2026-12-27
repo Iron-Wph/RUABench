@@ -24,7 +24,7 @@ class DualBowlTask(ConveyorBowls):
         super().validate_config()
         robots = [e for e in self.definitions if e.role == "robot"]
         if {e.entity_id for e in robots} != {"left", "right"} or len(robots) != 2:
-            raise ValueError("the conveyor workcell needs two distinct Pandas")
+            raise ValueError("the conveyor workcell needs two distinct arms")
         if len({e.prim_path for e in robots}) != 2:
             raise ValueError("the two robots must have distinct contact roots")
 

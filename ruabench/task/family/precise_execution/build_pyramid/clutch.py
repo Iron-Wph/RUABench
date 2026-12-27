@@ -9,6 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from math import acos, atan2, cos, hypot, pi, sin, sqrt
 
+from ruabench.core.geom import unit_quat_to_yaw as yaw
 from ruabench.core.types import Pose
 from ruabench.env.scene.scene_types import BodyWrenchCommand
 from ruabench.task.family.precise_execution.build_pyramid.dimensions import (
@@ -50,11 +51,6 @@ class StudConnection:
 
 def brick_pose(entity):
     return Pose(tuple(entity["position"]), tuple(entity["orientation_wxyz"]))
-
-
-def yaw(quaternion):
-    w, x, y, z = quaternion
-    return atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
 
 
 def stud_grid(name):

@@ -20,16 +20,6 @@ from rpent.utils.rpc.rpc_client import RpcError
 logger = logging.getLogger(__name__)
 
 
-def is_single_panda_robot(robot):
-    if not isinstance(robot, dict):
-        return False
-    arms = robot.get("arms")
-    if not isinstance(arms, dict) or len(arms) != 1:
-        return False
-    arm = next(iter(arms.values()))
-    return isinstance(arm, dict) and arm.get("name") == "panda"
-
-
 def _layout_is_single_panda(layout_path):
     layout = json.loads(Path(layout_path).read_text(encoding="utf-8"))
     return layout.get("embodiment") == "panda_gripper"

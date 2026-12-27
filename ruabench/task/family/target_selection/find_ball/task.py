@@ -31,7 +31,7 @@ class CupSearchTask(InteractionClutter, ContinuousTask):
     instruction = (
         "Lift cups as needed to find the ball. "
         "Catch it before it rolls off the turntable and put it in the bowl. "
-        "Leave each cup on the turntable or its corresponding pad."
+        "Place each cup on its own pad."
     )
     config_fields = ContinuousTask.config_fields | {
         "clutter",
@@ -401,8 +401,14 @@ class CupSearchTask(InteractionClutter, ContinuousTask):
 
     @staticmethod
     def cup_safe(state, name):
-        return supported(state, name, "pad" + name[-1], radius=0.07) or supported(
-            state, name, "turntable", radius=0.17
+        return any(supported(state, name, pad, radius=0.07) for pad in ("pad0", "pad1"))
+
+    @staticmethod
+    def _same_pad(state):
+        return any(
+            supported(state, "cup0", pad, radius=0.07)
+            and supported(state, "cup1", pad, radius=0.07)
+            for pad in ("pad0", "pad1")
         )
 
     def delivery_result(self, state, cups_safe, delivered):
@@ -421,8 +427,10 @@ class CupSearchTask(InteractionClutter, ContinuousTask):
             return failure
         return self.delivery_result(state, self.cups_safe(state), self.ball_delivered(state))
 
-    def cups_safe(self, state):
-        return all(self.cup_safe(state, name) for name in ("cup0", "cup1"))
+    def cups_safe(self, state, safe=None):
+        if safe is None:
+            safe = {name: self.cup_safe(state, name) for name in ("cup0", "cup1")}
+        return all(safe.values()) and not self._same_pad(state)
 
 
 class Task(CupSearchTask):
@@ -503,7 +511,7 @@ class Task(CupSearchTask):
 
     @staticmethod
     def _substep_support_targets(name):
-        return ("bowl",) if name == "ball" else ("pad" + name[-1], "turntable")
+        return ("bowl",) if name == "ball" else ("pad0", "pad1")
 
     def observe_substep_process(self, scene, dt):
         table_pos, table_angle, ball_pos, cup_positions = self._observe_substep_search(
@@ -570,11 +578,12 @@ class Task(CupSearchTask):
         )
         return {"sim_time_s": sim_time_s, "entities": entities}
 
-    def _score_result(self, result, safe, delivered):
+    def _score_result(self, result, safe, delivered, *, all_safe=None):
         checks = {
             "revealed": self.earned_reveal,
             "captured": self.ball_captured,
-            "cups_safe": bool(self.moved_cups) and all(safe.values()),
+            "cups_safe": bool(self.moved_cups)
+            and (all(safe.values()) if all_safe is None else all_safe),
             "delivered": delivered and not self.ball_escaped,
             "success": result.status == TaskStatus.SUCCESS,
         }
@@ -627,11 +636,12 @@ class Task(CupSearchTask):
 
     def _finish_substep_delivery(self, sim_time_s, failure, state):
         safe = {n: self.cup_safe(state, n) for n in ("cup0", "cup1")}
+        all_safe = self.cups_safe(state, safe)
         delivered = self.ball_delivered(state)
-        result = failure or self.delivery_result(state, all(safe.values()), delivered)
+        result = failure or self.delivery_result(state, all_safe, delivered)
         self._substep_eval_time = sim_time_s
         if result.status != TaskStatus.RUNNING:
-            self._score_result(result, safe, delivered)
+            self._score_result(result, safe, delivered, all_safe=all_safe)
             return True
         return False
 
@@ -684,9 +694,10 @@ class Task(CupSearchTask):
                     entities[name] = {**ent, "contact_force_peak_n": ent.get("contact_force_n")}
             eval_state = {**state, "entities": entities}
         safe = {n: self.cup_safe(eval_state, n) for n in ("cup0", "cup1")}
+        all_safe = self.cups_safe(eval_state, safe)
         delivered = self.ball_delivered(eval_state)
-        result = failure or self.delivery_result(eval_state, all(safe.values()), delivered)
-        return self._score_result(result, safe, delivered)
+        result = failure or self.delivery_result(eval_state, all_safe, delivered)
+        return self._score_result(result, safe, delivered, all_safe=all_safe)
 
     def prepare_process_window(self):
         """Snapshot monotonic search-process flags for a single scoring window."""

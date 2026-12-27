@@ -24,15 +24,11 @@ parameters:
   floor_height_m: 0.016
   insert_bottom_z_m: 0.0078
   tray_floor_half_xy_m: [0.20, 0.13]
-  insert_corner_radius_m: 0.015
   start_depth_m: 0.002
   start_top_half_xy_m: [0.0365, 0.015]
   start_top_offset_m: 0.0115
-  launch_tilt_rad: 0.060
   single_ball_capture_dwell_s: 0.35
   start_bottom_half_xy_m: [0.009, 0.005]
-  start_top_corner_radius_m: 0.006
-  start_bottom_corner_radius_m: 0.003
   target_depth_m: 0.006
   target_opening_radius_m: 0.040
   target_bottom_radius_m: 0.023
@@ -43,25 +39,14 @@ parameters:
   level_tolerance_rad: 0.028
   tray_angular_speed_rad_s: 0.15
   lost_height_m: 0.79
-  grasp_loss_grace_s: 0.25
   pickup_position_m: [0.1, 0, 0.902]
   minimum_feed_distance_m: 0.60
   conveyor_speed_m_s: 0.06
   pickup_tolerance_m: 0.015
-  park_height_m: 0.08
-  approach_speed_m_s: 0.10
-  lift_speed_m_s: 0.10
-  return_speed_m_s: 0.04
   return_support_min_n: 1.0
   release_dwell_s: 0.35
   robot_clearance_m: 0.06
   outbound_distance_m: 0.30
-  grasp_points_m:
-    right: [0, -0.1705, 0.027]
-    left: [0, 0.1705, 0.027]
-  grasp_open_width_m: 0.07
-  grasp_closed_width_m: 0.002
-  grasp_closing_effort_n: 8.0
 entities:
 - entity_id: tray
   role: movable

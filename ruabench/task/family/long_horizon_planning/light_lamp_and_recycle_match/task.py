@@ -67,14 +67,8 @@ class MatchLampTask(ContinuousTask):
     config_fields = ContinuousTask.config_fields | frozenset(
         {
             "flame_contact_dwell_s",
-            "match_arm",
-            "box_arm",
             "head_local_m",
             "striker_center_m",
-            "strike_start_xy_m",
-            "strike_waypoints_rad",
-            "strike_end_xy_m",
-            "strike_press_m",
             "strike_cooling_s",
             "striker_half_xy_m",
             "strike_tolerance_m",
@@ -93,28 +87,19 @@ class MatchLampTask(ContinuousTask):
             "cup_rim_m",
             "settled_speed_m_s",
             "lost_height_m",
-            "box_hold_position_m",
-            "release_height_m",
-            "lift_height_m",
             "storage_drawer_id",
             "drawer_ids",
             "drawer_storage_bounds_m",
-            "box_return_clearance_m",
-            "box_return_side_offset_m",
             "drawer_open_m",
             "drawer_closed_m",
-            "box_return_local_m",
         }
     )
 
     def validate_config(self):
         super().validate_config()
         c = self.config
-        if not c.match_arm or not c.box_arm or c.match_arm == c.box_arm:
-            raise ValueError("match and box require distinct named arms")
         for name in (
             "strike_tolerance_m",
-            "strike_press_m",
             "strike_cooling_s",
             "strike_distance_m",
             "strike_speed_min_m_s",
@@ -127,11 +112,8 @@ class MatchLampTask(ContinuousTask):
             "cup_rim_m",
             "settled_speed_m_s",
             "lost_height_m",
-            "release_height_m",
-            "lift_height_m",
             "drawer_open_m",
             "drawer_closed_m",
-            "box_return_clearance_m",
         ):
             try:
                 as_float(c[name], name, positive=True)
@@ -141,12 +123,7 @@ class MatchLampTask(ContinuousTask):
             ("head_local_m", 3),
             ("striker_center_m", 3),
             ("striker_half_xy_m", 2),
-            ("strike_start_xy_m", 2),
-            ("strike_end_xy_m", 2),
             ("wick_local_m", 3),
-            ("box_hold_position_m", 3),
-            ("box_return_local_m", 3),
-            ("box_return_side_offset_m", 3),
         ):
             values = c[name]
             if len(values) != length or any(
@@ -162,12 +139,6 @@ class MatchLampTask(ContinuousTask):
             raise ValueError("striker area must be positive")
         if c.strike_speed_max_m_s <= c.strike_speed_min_m_s:
             raise ValueError("strike speed interval must be ordered")
-        waypoints = c.get("strike_waypoints_rad")
-        if waypoints is not None and (
-            len(waypoints) != 2
-            or any(len(q) != 6 or not all(isfinite(angle) for angle in q) for q in waypoints)
-        ):
-            raise ValueError("strike_waypoints_rad requires two six-joint poses")
         if c.cup_rim_m <= c.cup_floor_m or c.match_burn_s <= c.wick_dwell_s:
             raise ValueError("invalid cup or burn interval")
         if c.drawer_open_m <= c.drawer_closed_m:
@@ -200,10 +171,13 @@ class MatchLampTask(ContinuousTask):
             }.items()
         ):
             raise ValueError("match, matchbox, lamp and waste_cup roles must match task contract")
-        for entity_id, arm in (("match", c.match_arm), ("matchbox", c.box_arm)):
-            spec = next(e for e in self.definitions if e.entity_id == entity_id)
-            if spec.parameters.get("grasp_arm_id") != arm:
-                raise ValueError(f"{entity_id} grasp_arm_id must match assigned task arm")
+        arms = {
+            e.entity_id: e.parameters.get("grasp_arm_id")
+            for e in self.definitions
+            if e.entity_id in ("match", "matchbox")
+        }
+        if not arms["match"] or not arms["matchbox"] or arms["match"] == arms["matchbox"]:
+            raise ValueError("match and matchbox require distinct grasp arms")
 
     def reset_state(self):
         self._lost_height = float(self.config.lost_height_m)

@@ -18,8 +18,6 @@ parameters:
   flow_origin_m: [0.18, -0.2, 1.2]
   station_id: station
   catchsite_id: catchsite
-  multi_parcel_leak: true
-  faucet_control: true
   valve_id: valve
   valve_closed_rad: -1.5707963267948966
   valve_open_rad: 0.0
@@ -119,34 +117,6 @@ overrides:
   rendering:
     settings:
       carb_settings: {/rtx/translucency/worldEps: 0.0001}
-variants:
-  dual_panda:
-    parameters:
-      leak_layout:
-        station_y_m: [-0.28, 0.18]
-        station_jitter_y_m: 0.012
-    overrides:
-      scene:
-        imports:
-        - asset_path: ../../../../../assets/objects/furniture/wc_robot_pedestal_graphite/asset.usd
-          prim_path: /World/LeftPandaBase
-          position: [-0.56, -0.26, 0]
-          scale: [1, 1, 1]
-          visual_only: true
-          deactivate_prims: [/World/Workcell/robot_pedestal]
-        - asset_path: ../../../../../assets/objects/furniture/wc_robot_pedestal_graphite/asset.usd
-          prim_path: /World/RightPandaBase
-          position: [-0.52, 0.25, 0]
-          scale: [1, 1, 1]
-          visual_only: true
-      robot:
-        arms:
-          right:
-            model: models/panda.yaml
-            position_m: [-0.56, -0.26, 0.852]
-          left:
-            model: models/panda.yaml
-            position_m: [-0.52, 0.25, 0.852]
 distractors:
   enabled: true
   profile: background_clutter

@@ -39,7 +39,6 @@ class OrderCartonLaptopTask(WeightedSubtaskScore, CartonShipTask):
         "shipping_boundary",
         "order_revision_probability",
         "order_change_window_s",
-        "order_slots_local_m",
     }
 
     def validate_config(self):
@@ -61,13 +60,6 @@ class OrderCartonLaptopTask(WeightedSubtaskScore, CartonShipTask):
             raise ValueError("order_change_window_s requires two finite times")
         if not 0 <= window[0] <= window[1] < self.config.timeout_s:
             raise ValueError("order change window must precede the episode timeout")
-        slots = np.asarray(self.config.order_slots_local_m, dtype=float)
-        if (
-            slots.shape != (2, 3)
-            or not np.isfinite(slots).all()
-            or np.linalg.norm(slots[0] - slots[1]) < 0.08
-        ):
-            raise ValueError("two separated finite packing slots are required")
         if set(self.cargo_ids) != set(GOODS):
             raise ValueError("laptop orders require exactly the three configured goods")
 

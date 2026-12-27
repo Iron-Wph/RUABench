@@ -29,6 +29,7 @@ from ruabench.core.types import (
 )
 from ruabench.env.planner.sharpa import DualSharpaMotion, MotionConflict, SharpaArm
 from ruabench.runner.recording.eval_layout import trial_task_id
+from ruabench.runner.recording.reporting import collider_metadata
 
 _DEFAULT_TIMEOUT = object()
 _REQUEST_TIMEOUT_S = 120.0
@@ -257,6 +258,7 @@ class InteractiveBridge:
             "control_hz": run.config.run.control_hz,
             "mode": mode,
             "difficulty": difficulty,
+            **collider_metadata(getattr(slot, "config", None) or config),
             "finish_waits_for_task": True,
             "final_evaluation": True,
             "path_planning": self.plan_paths,
@@ -390,7 +392,7 @@ class InteractiveBridge:
         result["status"] = self._status(slot)
         if not slot.active:
             self.episode_start_s = slot.metrics.start
-            result["evaluation"] = run._episode_metrics(slot, slot.outcome)
+            result["evaluation"] = run.reporter.episode_metrics(slot, slot.outcome)
         # Freeze arrays before crossing the owner-thread boundary.
         return copy.deepcopy(result)
 

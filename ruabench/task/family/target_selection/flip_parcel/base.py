@@ -311,11 +311,9 @@ class ParcelFlipTask(BaseTask):
 
 
 MOVING_PARCEL_FLIP_FIELDS = ParcelFlipTask.config_fields | {
-    "window_duration_s",
     "window_exit_y_m",
     "free_travel_m",
     "push_excess_m",
     "cooperative_rotation_rad",
     "downstream_travel_m",
-    "manipulation_center_m",
 }

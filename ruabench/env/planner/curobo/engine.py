@@ -110,8 +110,7 @@ class CuroboEngine:
             peer_count = (
                 max(0, len(robots) - 1) if config.get("_peer_collision_reserve", True) else 0
             )
-            # Peer robot spheres enter world["sphere"] -> mesh BVH; count actual positive spheres
-            # per peer model so dual-Panda (~61 spheres) allocates 128 mesh slots instead of 512.
+            # Peer spheres enter the mesh BVH. Reserve slots for each model's active spheres.
             mesh_robot_reserve = 0
             if peer_count > 0:
                 for peer_robot in robots[1:]:

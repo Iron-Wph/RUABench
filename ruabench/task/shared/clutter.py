@@ -12,28 +12,19 @@ from omegaconf import OmegaConf
 from ruabench.core.config import keys, read_document, resolve_path
 from ruabench.env.scene.objects import rotation_matrix
 from ruabench.env.scene.scene_types import EntitySpec
-from ruabench.task.shared.configuration import INTERACTION_CLUTTER_TASKS as TASKS
 from ruabench.task.shared.predicates import speed as speed
 
 __all__ = [
-    "BOUNDS",
     "InteractionClutter",
-    "PACKING_MARGIN_M",
-    "PLACEMENT_PARAMETER",
-    "TABLE_SURFACE_WITH_CLEARANCE_M",
-    "TASKS",
     "add_clutter",
     "bounds_after",
-    "coverage_cell",
     "distributed_position",
     "footprint",
     "overlap",
     "overlaps",
-    "pose_geometry",
     "prepare_clutter",
     "rotation",
     "sample_clutter",
-    "stable_on_table",
 ]
 
 # Seeded task-local clutter poses and packing; source assets remain unchanged.
@@ -209,9 +200,13 @@ def prepare_clutter(spec, owner, sources=None, *, allow_color_variants=False, ta
         keys(
             entry,
             {"name", "category", "asset", "bounds_m", "functional", "orientation_wxyz"},
-            {"color_variants", "instrument_family"} if allow_color_variants else (),
+            {"color_variants", "instrument_family", "realtime_collider"}
+            if allow_color_variants
+            else (),
             context="clutter asset",
         )
+        if not isinstance(entry.get("realtime_collider", False), bool):
+            raise ValueError("clutter realtime_collider must be boolean")
         bounds = np.asarray(entry["bounds_m"], dtype=float)
         quat = np.asarray(entry["orientation_wxyz"], dtype=float)
         if (

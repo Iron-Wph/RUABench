@@ -14,13 +14,6 @@ parameters:
   refresh_batched_wrench_pose: true
   closed_angle_tolerance_rad: 0.1745329252
   closed_rate_tolerance_rad_s: 0.08
-  fold:
-    step_rad: 0.3
-    radius_m: 0.06
-    surface_clearance_m: 0.013
-    finger_offset_m: 0.043
-    approach_m: 0.06
-    retreat_m: 0.12
   packing:
     object_ids: []
     carton_yaw_rad: 1.5707963267948966
@@ -35,7 +28,6 @@ parameters:
     pickup_gap_m: 0.04
     pickup_min_radius_m: 0.28
     low_pickup_min_radius_m: 0.33
-    symmetric_placement_yaw: true
 asset_pool:
   carton:
     carton3:
@@ -152,6 +144,7 @@ asset_pool:
           imports:
           - asset_path: ../../../../../assets/objects/mechanisms/patrol_train/wheeled/asset.usd
             prim_path: /World/TrackCart
+            realtime_collider: true
           - asset_path: ../../../../../assets/objects/items/shipping_carton/artvip_packing_tall_cavity/asset.usd
             prim_path: /World/ClosingCarton
             position_entity: base
@@ -263,11 +256,6 @@ entities:
       - 0
       collision: true
       visible: false
-    surface_exclusion_xy_m:
-    - -0.82
-    - -0.4
-    - -0.2
-    - 0.2
   prim_path: /World/Workcell/TableSupport
   asset_id: template/compound
 - entity_id: tray
@@ -439,6 +427,7 @@ overrides:
     imports:
     - asset_path: ../../../../../assets/objects/mechanisms/patrol_train/wheeled/asset.usd
       prim_path: /World/TrackCart
+      realtime_collider: true
     - asset_path: ../../../../../assets/objects/items/shipping_carton/artvip_packing/asset.usd
       prim_path: /World/ClosingCarton
       position_entity: base

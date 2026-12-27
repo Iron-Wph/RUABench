@@ -179,6 +179,7 @@ class DrawerDispatchTask(ContinuousTask):
             spec,
             self.episode_seed,
             self.task_id,
+            realtime_colliders=self.uses_realtime_colliders,
             accept=lambda records: self._background_clutter_visible(
                 records, spec["assets"], project, minimum_ndc_y
             ),

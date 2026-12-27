@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from ruabench.runner.evaluation.metrics.episode_metrics import write_json_atomic
+from ruabench.core.io import write_text_atomic
 
 TIER_ORDER: tuple[str, ...] = ("offline", "low", "medium", "realtime")
 _TIER_RANK = {name: idx for idx, name in enumerate(TIER_ORDER)}
@@ -42,7 +42,10 @@ def _tier_label(summary: Mapping[str, Any]) -> str:
     mode = scope.get("mode")
     scale = scope.get("time_scale")
     if mode == "realtime" and scale is not None:
-        return f"{difficulty} ({scale:g}x)"
+        label = f"{difficulty} ({scale:g}x)"
+        if version := scope.get("collider_pack_version"):
+            label += f" [{version}]"
+        return label
     return difficulty
 
 
@@ -309,13 +312,6 @@ def render_summary_csv(summaries: Sequence[Mapping[str, Any]]) -> str:
     return buf.getvalue()
 
 
-def _write_text_atomic(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
-
-
 def write_summary_tables(
     results_root: Path,
     summary_paths: Sequence[Path],
@@ -336,8 +332,8 @@ def write_summary_tables(
     ordered_paths = [pair[1] for pair in paired]
     md_path = results_root / "summary_table.md"
     csv_path = results_root / "summary_table.csv"
-    _write_text_atomic(md_path, render_summary_markdown(summaries))
-    _write_text_atomic(csv_path, render_summary_csv(summaries))
+    write_text_atomic(md_path, render_summary_markdown(summaries))
+    write_text_atomic(csv_path, render_summary_csv(summaries))
     terminal = render_summary_terminal(
         summaries,
         md_path=md_path,
@@ -348,10 +344,5 @@ def write_summary_tables(
 
 
 __all__ = [
-    "TIER_ORDER",
-    "render_summary_csv",
-    "render_summary_markdown",
-    "render_summary_terminal",
-    "write_json_atomic",
     "write_summary_tables",
 ]

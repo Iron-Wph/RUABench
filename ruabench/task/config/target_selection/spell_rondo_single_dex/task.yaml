@@ -45,18 +45,10 @@ parameters:
     token_r2_N: N
     token_r2_D: D
     token_r2_O2: O
-  pickup_y_range_m:
-  - -0.34
-  - 0.34
   lost_is_failure: false
   distractor_count: 4
   letter_yaw_rad: 1.5707963267948966
   target_word: RONDO
-  assembly_origin_m:
-  - -0.28
-  - -0.2
-  - 0.8
-  letter_spacing_m: 0.08
   alignment_tolerance_m: 0.018
   gap_range_m:
   - 0.004

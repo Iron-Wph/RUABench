@@ -19,7 +19,12 @@ def normalize_quat(q) -> tuple[float, float, float, float]:
 
 def quat_to_rot(q) -> np.ndarray:
     """Return the active rotation matrix for a nonzero wxyz quaternion."""
-    w, x, y, z = normalize_quat(q)
+    return unit_quat_to_rot(normalize_quat(q))
+
+
+def unit_quat_to_rot(q) -> np.ndarray:
+    """Convert a unit wxyz quaternion without rescaling its components."""
+    w, x, y, z = q
     return np.array(
         (
             (1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
@@ -62,7 +67,12 @@ def quat_from_yaw(yaw) -> tuple[float, float, float, float]:
 
 
 def quat_to_yaw(q) -> float:
-    w, x, y, z = normalize_quat(q)
+    return unit_quat_to_yaw(normalize_quat(q))
+
+
+def unit_quat_to_yaw(q) -> float:
+    """Return the yaw of a unit wxyz quaternion without renormalizing it."""
+    w, x, y, z = q
     return atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
 
 

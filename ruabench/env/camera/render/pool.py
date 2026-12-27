@@ -45,6 +45,7 @@ class RenderPool(RenderProcess):
         self.active = {}
         self.ready = {}
         self.visuals = {}
+        self._worker_material_styles = {}
         self.last = None
         self.closed = False
         self.cleanup_error = None
@@ -87,10 +88,76 @@ class RenderPool(RenderProcess):
         self.worker_pids = [w.pid for w in self.workers]
         self.idle = deque(self.workers)
 
+    _MATERIAL_STYLE_KEYS = ("material_mode", "texture_path", "material_filters", "color")
+
     def _visual_snapshot(self, updates):
         for path, part, fields in updates:
-            self.visuals.setdefault((path, part), {}).update(deepcopy(fields))
+            entry = self.visuals.setdefault((path, part), {})
+            if fields.get("material_mode") is not None:
+                for style_key in self._MATERIAL_STYLE_KEYS:
+                    if style_key not in fields:
+                        entry.pop(style_key, None)
+            for key, value in fields.items():
+                if key == "mesh_colors":
+                    existing = entry.get(key)
+                    if isinstance(value, np.ndarray) and isinstance(existing, np.ndarray):
+                        if (
+                            existing.shape == value.shape
+                            and existing.dtype == value.dtype
+                            and np.array_equal(existing, value)
+                        ):
+                            continue
+                    elif (
+                        existing is not None
+                        and not isinstance(value, np.ndarray)
+                        and not isinstance(existing, np.ndarray)
+                        and existing == value
+                    ):
+                        continue
+                entry[key] = deepcopy(value)
         return [(path, part, dict(fields)) for (path, part), fields in self.visuals.items()]
+
+    @staticmethod
+    def _material_lineage(path):
+        """Yield the target and its parent prim paths, without importing USD in the pool."""
+        while path:
+            yield path
+            path = path.rpartition("/")[0]
+
+    def _worker_visuals(self, worker, snapshot):
+        styles = self.__dict__.setdefault("_worker_material_styles", {}).setdefault(worker, {})
+        filtered = []
+        rebound = set()
+        ancestors = set()
+        for path, part, fields in snapshot:
+            if fields.get("material_mode") is None:
+                filtered.append((path, part, fields))
+                continue
+            key = (path, part)
+            style = (
+                fields.get("material_mode"),
+                fields.get("texture_path"),
+                fields.get("material_filters"),
+                fields.get("color"),
+            )
+            # A style binds meshes recursively. Replay later overlapping styles in
+            # snapshot order even when this worker has seen their values before.
+            target = f"{path}/{part}" if part else str(path)
+            can_skip = styles.get(key) == style
+            if can_skip and rebound:
+                can_skip = target not in ancestors and rebound.isdisjoint(
+                    self._material_lineage(target)
+                )
+            if can_skip:
+                rest = {k: v for k, v in fields.items() if k not in self._MATERIAL_STYLE_KEYS}
+                if rest:
+                    filtered.append((path, part, rest))
+            else:
+                rebound.add(target)
+                ancestors.update(self._material_lineage(target))
+                styles[key] = deepcopy(style)
+                filtered.append((path, part, fields))
+        return filtered
 
     def _publish(self, worker, *, check_age, measure_age, on_frame=None):
         frame_id = self.received
@@ -117,7 +184,12 @@ class RenderPool(RenderProcess):
         while self.waiting and self.idle:
             worker = self.idle.popleft()
             frame_id, poses, sim_time_s, visuals, processors = self.waiting.popleft()
-            worker.submit(poses, sim_time_s, visuals=visuals, frame_processors=processors)
+            worker.submit(
+                poses,
+                sim_time_s,
+                visuals=self._worker_visuals(worker, visuals),
+                frame_processors=processors,
+            )
             self.active[worker] = frame_id
 
     def submit(
@@ -199,6 +271,10 @@ class RenderPool(RenderProcess):
             for key in tuple(self.visuals):
                 if key[0] in reset_paths:
                     del self.visuals[key]
+            for styles in self.__dict__.get("_worker_material_styles", {}).values():
+                for key in tuple(styles):
+                    if key[0] in reset_paths:
+                        del styles[key]
         updates = self._visual_snapshot(visuals)
         self.pending[self.sent] = monotonic()
         self.sent += 1
@@ -207,7 +283,7 @@ class RenderPool(RenderProcess):
                 poses,
                 sim_time_s,
                 warmup=warmup,
-                visuals=updates,
+                visuals=self._worker_visuals(worker, updates),
                 reset_history=reset_history,
                 frame_processors=deepcopy(frame_processors),
             )
@@ -226,13 +302,14 @@ class RenderPool(RenderProcess):
         self.snapshot(0)
         return self.frame
 
-    def reload(self, stage_path, changed_paths, paths):
+    def reload(self, stage_path, changed_paths, paths, *, appearance_root=None):
         if self.pending:
             raise RuntimeError("drain render frames before reloading assets")
         self.paths = tuple(paths)
         self.visuals.clear()
+        self.__dict__.setdefault("_worker_material_styles", {}).clear()
         for worker in self.workers:
-            worker.reload(stage_path, changed_paths, paths)
+            worker.reload(stage_path, changed_paths, paths, appearance_root=appearance_root)
 
     def drain(self, *, on_frame=None):
         deadline = monotonic() + self.INITIAL_FRAME_TIMEOUT_S

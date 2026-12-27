@@ -16,7 +16,6 @@ from ruabench.core.task_contract import (
     SubstepEventHook,
     SubstepHook,
     SubtaskChecks,
-    TaskCapabilities,
     TaskContract,
     TaskResetContext,
     TaskResult,
@@ -24,7 +23,6 @@ from ruabench.core.task_contract import (
     TaskStatus,
     VisualHook,
     copy_state_fields,
-    task_contract,
 )
 from ruabench.env.scene.scene_types import configured_entities
 from ruabench.task.shared.dwell import continuous_hold
@@ -37,7 +35,6 @@ __all__ = [
     "SubstepEventHook",
     "SubstepHook",
     "SubtaskChecks",
-    "TaskCapabilities",
     "TaskContract",
     "TaskResetContext",
     "TaskResult",
@@ -45,7 +42,6 @@ __all__ = [
     "TaskStatus",
     "VisualHook",
     "copy_state_fields",
-    "task_contract",
 ]
 
 if TYPE_CHECKING:
@@ -71,12 +67,16 @@ class BaseTask(TaskContract, ABC):
 
         return task_language(self).description
 
+    @property
+    def uses_realtime_colliders(self) -> bool:
+        return self.config.get("_realtime_colliders", False)
+
     def validate_config(self):
         """Validate shared duration; task families own their own parameters."""
         if (
             unknown := set(self.config)
             - self.config_fields
-            - {"asset_overrides", "_random_state", "background_clutter"}
+            - {"asset_overrides", "_random_state", "_realtime_colliders", "background_clutter"}
         ):
             raise ValueError(f"Unknown task fields: {sorted(unknown)}")
         for name in ("required_dwell_s", "timeout_s"):
@@ -107,7 +107,12 @@ class BaseTask(TaskContract, ABC):
                 )
             clutter_task_id = getattr(self, "background_clutter_reference_id", self.task_id)
             entities, record = sample_background_clutter(
-                entities, clutter, seed, clutter_task_id, dual_arm=clutter_task_id != self.task_id
+                entities,
+                clutter,
+                seed,
+                clutter_task_id,
+                dual_arm=clutter_task_id != self.task_id,
+                realtime_colliders=self.uses_realtime_colliders,
             )
             if not hasattr(self, "sampled"):
                 self.sampled = {}

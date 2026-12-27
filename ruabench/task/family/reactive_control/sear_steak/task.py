@@ -23,7 +23,6 @@ from .dynamics import (
 from .layout import prepare_tabletop_distractors
 
 __all__ = [
-    "PancakeFlipTask",
     "SteakAppearance",
     "food_touches_table",
     "plate_fraction",
@@ -47,20 +46,8 @@ class PancakeFlipTask(ContinuousTask):
         "cooked_range",
         "burn_limit",
         "cook_target",
-        "entry_offset_m",
-        "braced_entry_clearance_m",
-        "scoop_offset_m",
         "layout_clearance_m",
         "adjust_fixed_plate_clearance",
-        "recenter_tolerance_m",
-        "scoop_clearance_m",
-        "scoop_retry_distance_m",
-        "scoop_max_attempts",
-        "scoop_advance_m",
-        "scoop_min_overlap_m",
-        "scoop_deep_insertion",
-        "scoop_min_coverage",
-        "scoop_level_lift",
         "utensil_return_position_tolerance_m",
         "utensil_return_orientation_deg",
         "physical_serving_geometry",
@@ -394,6 +381,24 @@ class PancakeFlipTask(ContinuousTask):
                 tool["orientation_wxyz"] = spatula.read_substep_kinematics(dt)[1]
         return state
 
+    def _serving_support_missing(self, scene, food):
+        if (
+            hasattr(food, "read_substep_support_contact")
+            and food.read_substep_support_contact("plate") <= 0.005
+        ):
+            return True
+        if not self.config.get("physical_serving_geometry"):
+            return False
+        # Physical serving requires positive upward support from the utensil pad.
+        # A zero norm rules this out without reading the full three-body state.
+        tool = scene.get("spatula")
+        read = getattr(tool, "read_substep_support_contact", None)
+        return (
+            callable(read)
+            and "tool_pad" in getattr(tool, "support_names", ())
+            and read("tool_pad") == 0.0
+        )
+
     def step_substep_events(self, scene, dt, sim_time_s):
         if getattr(self, "_latched_result", None) is not None:
             return
@@ -431,11 +436,7 @@ class PancakeFlipTask(ContinuousTask):
         if not self._serving_eligible():
             self.since = None
             return
-        if (
-            getattr(self, "since", None) is None
-            and hasattr(food, "read_substep_support_contact")
-            and food.read_substep_support_contact("plate") <= 0.005
-        ):
+        if getattr(self, "since", None) is None and self._serving_support_missing(scene, food):
             return
         if not hasattr(scene, "read_substep_state"):
             return
@@ -509,12 +510,8 @@ class PancakeFlipTask(ContinuousTask):
                     state_kind = "drop_state"
                     state = self._read_serving_substep_state(scene, dt, now)
             elif eligible:
-                if (
-                    not had_since
-                    and hasattr(food, "read_substep_support_contact")
-                    and food.read_substep_support_contact("plate") <= 0.005
-                ):
-                    state_kind = "plate_unloaded"
+                if not had_since and self._serving_support_missing(scene, food):
+                    state_kind = "missing_support"
                 elif not hasattr(scene, "read_substep_state"):
                     state_kind = "no_reader"
                 else:
@@ -577,7 +574,7 @@ class PancakeFlipTask(ContinuousTask):
             if not eligible:
                 self.since = None
                 continue
-            if state_kind == "plate_unloaded":
+            if state_kind == "missing_support":
                 if getattr(self, "since", None) is not None:
                     self.since = None
                     self._provisional_hold_at = None

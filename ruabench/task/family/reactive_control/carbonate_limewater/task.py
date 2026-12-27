@@ -13,16 +13,7 @@ from ruabench.task.base import TaskStatus as TaskStatus
 from ruabench.task.shared.dwell import continuous_hold
 from ruabench.task.shared.scoring import weighted_score
 
-__all__ = [
-    "Carbonation",
-    "LimewaterEndpointTask",
-    "LimewaterProcessTrialTask",
-    "LimewaterTrialTask",
-    "Parameters",
-    "Task",
-    "bubble_position",
-    "configure_materials",
-]
+__all__ = ["Parameters", "Task"]
 
 # Conserved sequential-carbonation prototype; not an equilibrium solver.
 
@@ -459,12 +450,10 @@ class LimewaterEndpointTask(LimewaterProcessTrialTask):
     instruction = "Start with the gas valve closed and clear limewater. Open the valve and produce a distinctly milky calcium carbonate suspension: the black-and-white stripes behind the liquid should become visibly faded and blurred, rather than stopping at the first faint cloudiness. Begin closing before excess CO2 removes the precipitate, allowing for the time needed to turn the valve and the gas remaining in the line. Finish with the milky suspension retained, gas stopped, and gripper released and withdrawn. Observe the stopped sample for at least four seconds, within 90 seconds overall."
     config_fields = LimewaterProcessTrialTask.config_fields | {
         "target_solid_mmol",
-        "target_finish_solid_mmol",
         "episode_timeout_s",
         "closed_flow_ml_s",
         "pending_carbon_limit_mmol",
         "solid_rate_limit_mmol_s",
-        "closure_duration_s",
         "optical_reference_mmol",
         "optical_gain",
         "optical_gamma",

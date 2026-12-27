@@ -784,10 +784,7 @@ class SceneStateReads:
             lazy
             and ray_ids is None
             and len(ray_meta) > 1
-            and os.environ.get(
-                "RUABENCH_FAST_SIM_CPU", os.environ.get("RUABENCH_EXP_FAST_SIM_CPU", "1")
-            )
-            != "0"
+            and os.environ.get("RUABENCH_FAST_SIM_CPU", "1") != "0"
         )
         # Cache full snapshots with stationary bodies and robot joints. Exact
         # substep queries and deferred rays must bypass the snapshot cache.

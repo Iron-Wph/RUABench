@@ -14,6 +14,23 @@ class CameraUtils(CameraConfig):
     """Camera configuration, orientation, and render-side image and pose helpers."""
 
     @staticmethod
+    def _uses_scale_hide(path, part):
+        """Match only subparts whose opaque PreviewSurface visibility ghosts under FSD=false."""
+        if not part:
+            return False
+        if path == "cathode" or path.endswith("/cathode"):
+            return True
+        return (
+            (
+                path == "order_screen"
+                or path.endswith("/order_screen")
+                or path.endswith("/Order/laptop")
+            )
+            and part.startswith("order_")
+            and part != "order_page"
+        )
+
+    @staticmethod
     def apply_visuals(
         stage, visuals, visual_inputs, visual_state, *, batch_notices=False, affine_mesh_xform=False
     ):
@@ -54,34 +71,37 @@ class CameraUtils(CameraConfig):
                             ),
                             None,
                         )
-                        if t_op is not None and t_op.Get() is not None:
-                            raw_tr = t_op.Get()
-                            base_tr = (float(raw_tr[0]), float(raw_tr[1]), float(raw_tr[2]))
+                        raw_tr = t_op.Get() if t_op is not None else None
+                        if t_op is not None:
+                            SceneObject._remember_visual_property(
+                                stage, v_in, prim, t_op.GetAttr().GetName()
+                            )
+                            base_tr = (
+                                (0.0, 0.0, 0.0)
+                                if (raw_tr is None or float(raw_tr[2]) < -10.0)
+                                else (float(raw_tr[0]), float(raw_tr[1]), float(raw_tr[2]))
+                            )
                         else:
-                            if t_op is None:
-                                SceneObject._remember_visual_property(
-                                    stage, v_in, prim, "xformOpOrder"
-                                )
-                                SceneObject._remember_visual_property(
-                                    stage, v_in, prim, "xformOp:translate"
-                                )
-                                t_op = xf.AddTranslateOp()
-                                t_vec = (
-                                    Gf.Vec3d
-                                    if t_op.GetPrecision() == UsdGeom.XformOp.PrecisionDouble
-                                    else Gf.Vec3f
-                                )
-                                xf.SetXformOpOrder([t_op, *existing_ops])
-                                t_op.Set(t_vec(0.0, 0.0, -50.0))
-                                if (
-                                    xf.GetLocalTransformation().Transform(Gf.Vec3d(0.0, 0.0, 0.0))[
-                                        2
-                                    ]
-                                    > -10.0
-                                ):
-                                    xf.SetXformOpOrder([*existing_ops, t_op])
-                                t_op.Set(t_vec(0.0, 0.0, 0.0))
-                                v_in.get(("xform_ops", ""), {}).pop(part, None)
+                            SceneObject._remember_visual_property(stage, v_in, prim, "xformOpOrder")
+                            SceneObject._remember_visual_property(
+                                stage, v_in, prim, "xformOp:translate"
+                            )
+                            t_op = xf.AddTranslateOp()
+                            t_vec = (
+                                Gf.Vec3d
+                                if t_op.GetPrecision() == UsdGeom.XformOp.PrecisionDouble
+                                else Gf.Vec3f
+                            )
+                            xf.SetXformOpOrder([t_op, *existing_ops])
+                            t_op.Set(t_vec(0.0, 0.0, -50.0))
+                            if (
+                                xf.GetLocalTransformation().Transform(Gf.Vec3d(0.0, 0.0, 0.0))[2]
+                                > -10.0
+                            ):
+                                xf.SetXformOpOrder([*existing_ops, t_op])
+                            t_op.Set(t_vec(0.0, 0.0, 0.0))
+                            v_in.get(("xform_ops", ""), {}).pop(part, None)
+                            v_in.pop((part, "_fast_pose_w"), None)
                             base_tr = (0.0, 0.0, 0.0)
                         v_in[d_key] = base_tr
                     init_key = (part, "_digit_init")
@@ -93,6 +113,61 @@ class CameraUtils(CameraConfig):
                         "opacity": 1.0 if first_digit else None,
                         "translation": base_tr if on_seg else (0.0, 0.0, -50.0),
                     }
+            elif (
+                affine_mesh_xform
+                and CameraUtils._uses_scale_hide(path, part)
+                and (values.get("opacity") is not None or values.get("scale") is not None)
+            ):
+                full_path = path + "/" + part
+                prim = stage.GetPrimAtPath(full_path)
+                if prim and prim.IsA(UsdGeom.Xformable):
+                    v_in = visual_inputs.setdefault(path, {})
+                    s_key = (part, "_scale_hide_state")
+                    state = v_in.get(s_key)
+                    if state is None:
+                        s_op = next(
+                            (
+                                op
+                                for op in UsdGeom.Xformable(prim).GetOrderedXformOps()
+                                if op.GetOpType() == UsdGeom.XformOp.TypeScale
+                            ),
+                            None,
+                        )
+                        raw_sc = s_op.Get() if s_op is not None else None
+                        if raw_sc is not None and len(raw_sc) == 3:
+                            cur_sc = (float(raw_sc[0]), float(raw_sc[1]), float(raw_sc[2]))
+                            if 0.0 < max(abs(c) for c in cur_sc) <= 1e-4:
+                                base_sc = tuple(round(c * 1e5, 6) for c in cur_sc)
+                                was_hidden = True
+                            else:
+                                base_sc = cur_sc
+                                was_hidden = False
+                        else:
+                            base_sc = (1.0, 1.0, 1.0)
+                            was_hidden = False
+                        state = [base_sc, was_hidden, was_hidden]
+                        v_in[s_key] = state
+                    req_scale = values.get("scale")
+                    if req_scale is not None:
+                        state[0] = (float(req_scale[0]), float(req_scale[1]), float(req_scale[2]))
+                    req_opacity = values.get("opacity")
+                    if req_opacity is not None:
+                        hidden = float(req_opacity) == 0.0
+                        state[1] = hidden
+                        prev_op = visual_state.get((path, part), {}).get("opacity")
+                        init_key = (part, "_opacity_init")
+                        first_opacity = prev_op is None and not v_in.get(init_key, False)
+                        v_in[init_key] = True
+                        if hidden:
+                            # Avoid authoring visibility=invisible or shader opacity=0.0 in
+                            # render replicas where temporal/DLSS history retains ghost geometry.
+                            values = {**values, "opacity": 1.0 if first_opacity else None}
+                    if state[1]:
+                        state[2] = True
+                        bx, by, bz = state[0]
+                        values = {**values, "scale": (bx * 1e-5, by * 1e-5, bz * 1e-5)}
+                    elif req_scale is not None or state[2]:
+                        values = {**values, "scale": state[0]}
             mp = values.get("mesh_points")
             if affine_mesh_xform and mp is not None:
                 tr_chk = values.get("translation")
@@ -131,7 +206,9 @@ class CameraUtils(CameraConfig):
                                     stage, v_in, prim, "xformOpOrder"
                                 )
                                 xf = UsdGeom.Xformable(prim)
-                                ops_map = {op.GetOpType(): op for op in xf.GetOrderedXformOps()}
+                                ops_map = {}
+                                for op in xf.GetOrderedXformOps():
+                                    ops_map.setdefault(op.GetOpType(), op)
                                 s_op = ops_map.get(UsdGeom.XformOp.TypeScale) or xf.AddScaleOp()
                                 t_op = (
                                     ops_map.get(UsdGeom.XformOp.TypeTranslate)
@@ -147,15 +224,23 @@ class CameraUtils(CameraConfig):
                                     if t_op.GetPrecision() == UsdGeom.XformOp.PrecisionDouble
                                     else Gf.Vec3f
                                 )
-                                xf.SetXformOpOrder([t_op, s_op])
+                                reset_stack = xf.GetResetXformStack()
+                                SceneObject._remember_visual_property(
+                                    stage, v_in, prim, s_op.GetAttr().GetName()
+                                )
+                                SceneObject._remember_visual_property(
+                                    stage, v_in, prim, t_op.GetAttr().GetName()
+                                )
+                                xf.SetXformOpOrder([t_op, s_op], reset_stack)
                                 s_op.Set(s_vec(1.0, 1.0, 0.5))
                                 t_op.Set(t_vec(0.0, 0.0, 0.1))
                                 test_z = xf.GetLocalTransformation().Transform(
                                     Gf.Vec3d(0.0, 0.0, 0.2)
                                 )[2]
                                 if abs(test_z - 0.2) > 1e-5:
-                                    xf.SetXformOpOrder([s_op, t_op])
+                                    xf.SetXformOpOrder([s_op, t_op], reset_stack)
                                 v_in.get(("xform_ops", ""), {}).pop(part, None)
+                                v_in.pop((part, "_fast_pose_w"), None)
                                 v_in[ord_key] = True
                             if float(np.max(sc)) < 1e-3:
                                 eff_sc = (0.05, 0.05, 0.05)

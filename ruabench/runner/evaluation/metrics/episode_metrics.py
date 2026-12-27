@@ -1,13 +1,9 @@
 """An episode's final native result, local monotonic timing and model usage."""
 
 import hashlib
-import json
 import math
-import os
 from concurrent.futures import Future
 from dataclasses import dataclass, field
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import numpy as np
 
@@ -18,20 +14,6 @@ _NUMERIC_TYPES = (int, float, np.integer, np.floating)
 _BOOLEAN_TYPES = (bool, np.bool_)
 
 TASK_TERMINALS = frozenset({"success", "failure", "timeout", "agent_finished"})
-
-
-def write_json_atomic(path, record):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
-    try:
-        with temporary as stream:
-            json.dump(record, stream, ensure_ascii=False, allow_nan=False, indent=2)
-            stream.write("\n")
-        os.replace(temporary.name, path)
-    finally:
-        Path(temporary.name).unlink(missing_ok=True)
-    return path
 
 
 def _subtask_checks(result, weights):

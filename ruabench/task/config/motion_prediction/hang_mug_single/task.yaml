@@ -415,6 +415,7 @@ entities:
     collider_contacts: false
     replace_sdf_approximation: convexDecomposition
     simplify_concave_collider: flat_foot_shallow
+    realtime_collider: false
   prim_path: /World/Assembly/tray0
 - entity_id: carrier0
   role: movable

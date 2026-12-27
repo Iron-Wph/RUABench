@@ -5,15 +5,13 @@ and correlation semantics after explicit schema/field checks. This module is
 called only after the environment has ended, before RPent exports its task.
 """
 
-import argparse
 import json
-import tempfile
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
 from rpent.evaluation import write_json_atomic
-from rpent.session import EnvState, Payload
+from rpent.session import Payload
 from rpent.session.codex_capture import _import_codex_planners, _import_codex_tools
 from rpent.utils.logging import get_logger
 
@@ -203,58 +201,3 @@ def finalize_capture(state):
     except OSError:
         logger.exception("Could not write Codex compatibility report")
     return report
-
-
-def audit_saved(trajectory, output):
-    """Check old unlinked recordings offline, writing only a separate ID-link audit.
-
-    This is not a replacement trajectory: images/actions stay in the source. New
-    evaluations repair the live EnvState and use RPent's normal full export.
-    """
-    trajectory, output = Path(trajectory).resolve(), Path(output).resolve()
-    if output.exists() or output.is_relative_to(trajectory):
-        raise ValueError("audit output must be new and outside the source trajectory")
-    with tempfile.TemporaryDirectory(prefix="ruabench-trace-audit-") as folder:
-        state = EnvState(folder)
-        state.start_task(instruction="Offline correlation audit", config=Payload("audit", {}))
-        originals = {}
-        for line in (trajectory / "unlinked_tool_calls.jsonl").read_text().splitlines():
-            old = json.loads(line)
-            new = state.register_tool_call(
-                planner_id=None,
-                name=old["name"],
-                status=old["status"],
-                arguments=Payload("audit.reference", {"source_tool_call_id": old["tool_call_id"]}),
-                source_ids=old["source_ids"],
-            )
-            originals[new] = old["tool_call_id"]
-        stats = import_traces(state, trajectory / "codex")
-        report = {
-            "kind": "offline_correlation_audit",
-            "source": str(trajectory),
-            "stats": stats,
-            "links": [
-                {
-                    "original_tool_call_id": originals[c.tool_call_id],
-                    "name": c.name,
-                    "planner_id": c.planner_id,
-                    "source_ids": c.source_ids,
-                }
-                for c in state.tool_call_records()
-                if c.tool_call_id in originals
-            ],
-        }
-        write_json_atomic(output, report)
-    return report
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--trajectory", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    print(json.dumps(audit_saved(args.trajectory, args.output)["stats"], indent=2))
-
-
-if __name__ == "__main__":
-    main()

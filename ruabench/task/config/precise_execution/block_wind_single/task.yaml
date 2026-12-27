@@ -5,7 +5,7 @@ defaults:
 parameters:
   required_dwell_s: 2.0
   wind_start_s: 40.0
-  ball_displacement_limit_m: 0.0
+  ball_displacement_limit_m: 0.002
   ball_ids:
   - ball0
   - ball1

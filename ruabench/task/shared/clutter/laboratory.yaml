@@ -9,6 +9,7 @@ placement:
   minimum_gap_m: 0.02
 assets:
 - name: laboratory_beaker_tall_spout_clear_blue
+  realtime_collider: true
   instrument_family: beaker
   category: laboratory
   asset: ../../../../assets/objects/containers/laboratory_beaker/tall_spout_clear_blue_background_dynamic/parameters.yaml
@@ -26,6 +27,7 @@ assets:
   - 0
   - 0
 - name: laboratory_beaker_low_plain_clear_white
+  realtime_collider: true
   instrument_family: beaker
   category: laboratory
   asset: ../../../../assets/objects/containers/laboratory_beaker/low_plain_clear_white_background_dynamic/parameters.yaml
@@ -78,6 +80,7 @@ assets:
   - 0
 # Compact clear beakers remain in the shared pool for other clutter profiles.
 - name: sample_beaker_low_spout_clear_blue
+  realtime_collider: true
   category: laboratory
   asset: ../../../../assets/objects/containers/sample_beaker/low_spout_clear_blue_background_dynamic/parameters.yaml
   bounds_m:
@@ -94,6 +97,7 @@ assets:
   - 0
   - 0
 - name: sample_beaker_tall_plain_clear_green
+  realtime_collider: true
   category: laboratory
   asset: ../../../../assets/objects/containers/sample_beaker/tall_plain_clear_green_background_dynamic/parameters.yaml
   bounds_m:
@@ -110,6 +114,7 @@ assets:
   - 0
   - 0
 - name: sample_beaker_heavy_wall_clear_white
+  realtime_collider: true
   category: laboratory
   asset: ../../../../assets/objects/containers/sample_beaker/heavy_wall_clear_white_background_dynamic/parameters.yaml
   bounds_m:
@@ -126,6 +131,7 @@ assets:
   - 0
   - 0
 - name: sample_beaker_low_plain_clear_orange
+  realtime_collider: true
   category: laboratory
   asset: ../../../../assets/objects/containers/sample_beaker/low_plain_clear_orange_background_dynamic/parameters.yaml
   bounds_m:

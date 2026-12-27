@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import torch
@@ -245,9 +246,18 @@ class _BaseFastwamInputs:
         raw_context, raw_mask = self.text_encoder.encode_prompt(prompt)
         if self.save_encoded_text and entry_path is not None:
             entry_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path = entry_path.with_name(f".{entry_path.name}.{os.getpid()}.tmp")
-            torch.save({"context": raw_context, "mask": raw_mask}, tmp_path)
-            os.replace(tmp_path, entry_path)
+            with NamedTemporaryFile(
+                dir=entry_path.parent,
+                prefix=f".{entry_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary:
+                tmp_path = Path(temporary.name)
+            try:
+                torch.save({"context": raw_context, "mask": raw_mask}, tmp_path)
+                os.replace(tmp_path, entry_path)
+            finally:
+                tmp_path.unlink(missing_ok=True)
         context, mask = _finalize_text_embedding(
             raw_context,
             raw_mask,

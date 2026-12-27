@@ -21,7 +21,7 @@ from ruabench.task.shared.sampling import place_group, support_layout_fits
 from ruabench.task.shared.scoring import weighted_score
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
-__all__ = ["CuttingTask", "Task", "point", "release_evidence"]
+__all__ = ["Task", "point"]
 
 
 def support_surfaces(scene, names):
@@ -234,8 +234,6 @@ class CuttingTask(BaseTask):
             "timeout_s",
             "departure_y_m",  # Older resolved episodes included the removed pre-parking cutoff.
             "plate_parking_xy_m",
-            "return_plate_xy_m",
-            "return_plate_choose_gap",
             "episode_layout",
         }
     )

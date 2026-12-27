@@ -17,8 +17,6 @@ from ruabench.task.shared.predicates import placed
 from ruabench.task.shared.scoring import CumulativeSubtaskScore
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
-__all__ = ["SortTask"]
-
 
 class SortTask(CumulativeSubtaskScore, BaseTask):
     config_fields = frozenset(
@@ -29,7 +27,6 @@ class SortTask(CumulativeSubtaskScore, BaseTask):
             "required_dwell_s",
             "source_rim_height_m",
             "timeout_s",
-            "timed_carton_intercept",
             "sort_goals",
             "carton_distribution",
         )
@@ -76,8 +73,16 @@ class SortTask(CumulativeSubtaskScore, BaseTask):
             for e in self.config.entities
             if "/mailing_tube/" in str(e.get("parameters", {}).get("usd_path", e.get("asset", "")))
         }
+        parameters = {e["entity_id"]: e.get("parameters", {}) for e in self.config.entities}
         self.conditions = {
-            item: StablePlacement(item, target, self.config.required_dwell_s, item in self.tube_ids)
+            item: StablePlacement(
+                item,
+                target,
+                self.config.required_dwell_s,
+                item in self.tube_ids,
+                wall_height=parameters[target].get("wall_height_m"),
+                floor_height=parameters[target].get("support_height_m"),
+            )
             for item, target in self.goals
         }
         self.completed = set()
@@ -379,24 +384,53 @@ class SortTask(CumulativeSubtaskScore, BaseTask):
 
 
 class StablePlacement:
-    def __init__(self, item_id, target_id, duration_s, cylindrical=False):
+    def __init__(
+        self,
+        item_id,
+        target_id,
+        duration_s,
+        cylindrical=False,
+        *,
+        wall_height=None,
+        floor_height=None,
+    ):
         from math import isfinite
 
         if not isfinite(duration_s) or duration_s <= 0:
             raise ValueError("placement duration must be positive and finite")
         self.item_id, self.target_id, self.duration_s = item_id, target_id, duration_s
         self.cylindrical = cylindrical
+        self.wall_height = wall_height
+        self.floor_height = floor_height
         self.reset()
 
     def reset(self):
         self.since = None
         self.current = False
 
+    def _basket_frame(self, item, target):
+        # Project the original shape onto the basket axes. World bounds already
+        # include the parcel rotation and cannot be rotated a second time.
+        to_local = np.asarray(target["rotation"], dtype=float).T
+        position = to_local @ np.subtract(item["position"], target["position"])
+        rotation = to_local @ item["rotation"]
+        local = {**item, "position": position, "rotation": rotation}
+        if not self.cylindrical:
+            local["extents"] = np.abs(rotation) @ item["half_size"]
+        floor = self.floor_height
+        if floor is None:
+            floor = target["floor_z"] - target["position"][2]
+        return local, {**target, "position": (0.0, 0.0, 0.0), "floor_z": floor}
+
     def update(self, state):
-        item = state["entities"][self.item_id]
-        self.current = placed(
-            cylinder_item(item) if self.cylindrical else item, state["entities"][self.target_id]
-        )
+        entities = state["entities"]
+        item = entities[self.item_id]
+        target = entities[self.target_id]
+        if self.wall_height is not None and "rotation" in target:
+            item, target = self._basket_frame(item, target)
+        if self.cylindrical:
+            item = cylinder_item(item)
+        self.current = placed(item, target, wall_height=self.wall_height)
         if not self.current:
             self.since = None
             return False

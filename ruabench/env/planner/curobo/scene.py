@@ -49,6 +49,18 @@ def measured_carried_entities(state, held, contacts, *, recursive=False):
         supports.update(added)
 
 
+def _baked_convex_cover(prim, owner_path) -> bool | None:
+    # Imported assets carry the overlay on the Asset child, while a direct
+    # reference can mark the entity above its moving or fixed body.
+    while prim:
+        if prim.GetCustomDataByKey("ruabench:realtime_collider") is True:
+            return prim.GetCustomDataByKey("ruabench:simplified_convex_cover") is True
+        if str(prim.GetPath()) == owner_path:
+            break
+        prim = prim.GetParent()
+    return None
+
+
 class PlanningScene:
     """Export authored colliders, retaining dynamic root transforms and entity identities."""
 
@@ -126,6 +138,8 @@ class PlanningScene:
                 self.part_owners[identity] = name
                 collision_groups.update(((name, child), identity) for child in children)
         loader = getattr(world.scene, "loader", None)
+        policy = getattr(loader, "collider_policy", None)
+        realtime = getattr(policy, "uses_realtime_colliders", False)
         namespace = getattr(loader, "namespace", None)
         layout = getattr(loader, "data", {})
         for role, description in layout.get("roles", {}).items():
@@ -229,9 +243,17 @@ class PlanningScene:
                 collider, thin_radius
             )
             is_simplified = bool(
-                parameters.get("simplify_concave_collider", False)
-                or parameters.get("simplify_convex_collider", False)
+                parameters.get("simplify_concave_collider")
+                or parameters.get("simplify_convex_collider")
             )
+            if realtime:
+                baked = _baked_convex_cover(prim, obj.prim_path if obj is not None else root_path)
+                # Manifest entries marked unchanged have no layer. Keep their fitted
+                # cover rule, but never apply it to an opted-out or reused prim.
+                if baked is not None:
+                    is_simplified = baked
+                elif not policy.selection(parameters):
+                    is_simplified = False
             cover_enabled = name in roots and name not in self.other_arm_links
             cover = {
                 "enabled": cover_enabled,
@@ -412,10 +434,6 @@ class PlanningScene:
                         )
                         if not isinstance(convex_cells, (bool, np.bool_)):
                             raise ValueError("mesh_attachment_convex_cells must be boolean")
-                        is_simplified = obj is not None and bool(
-                            obj.spec.parameters.get("simplify_concave_collider", False)
-                            or obj.spec.parameters.get("simplify_convex_collider", False)
-                        )
                         if convex_cells:
                             spheres = convex_mesh_spheres(
                                 vertices,
@@ -562,23 +580,6 @@ class PlanningScene:
             "new_mesh_exports": geometry_cache.exports - previous[2],
             "live_cache_entries": len(geometry_cache.colliders),
         }
-
-    def observe_support_contacts(self, state):
-        if not hasattr(self, "support_contacts"):
-            self.support_contacts = {}
-        bounds = self.bounds
-        entities = state["entities"]
-        names = getattr(self, "_support_tracked_names", None)
-        for name in names if names is not None else entities:
-            item = entities.get(name)
-            if item is None:
-                continue
-            sc = item.get("support_contact_n")
-            if not sc:
-                continue
-            for support, force in sc.items():
-                if force > 0.01 and support in bounds:
-                    self.support_contacts.setdefault(name, set()).add(support)
 
     def support_permissions(self, held, state):
         item = state["entities"][held]
@@ -929,7 +930,7 @@ class PlanningScene:
                 if not parallel:
                     if not mechanism:
                         raise ValueError(
-                            "staged dual Panda requires the inactive arm to release movable objects"
+                            "the inactive arm must release movable objects before staged planning"
                         )
                     continue
                 if len(owners) != 1 or owner_count != 1:

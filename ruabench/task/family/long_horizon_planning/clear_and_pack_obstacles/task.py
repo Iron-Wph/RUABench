@@ -20,7 +20,7 @@ from ruabench.task.family.long_horizon_planning.pack_and_ship_carton.task import
 )
 from ruabench.task.family.motion_prediction.clear_track.task import TrackClearTask
 from ruabench.task.shared.composition import merge_scene, source_config
-from ruabench.task.shared.predicates import supported
+from ruabench.task.shared.predicates import finite_body, released_from_robot, supported
 from ruabench.task.shared.scoring import weighted_score
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
@@ -422,53 +422,8 @@ class TrackPackTask(ScoredCartonShipTask):
     def subtask_scores(self):
         return dict(self._last_score_parts)
 
-    @staticmethod
-    def _released(body):
-        force = (body.get("contact_force_n") or {}).get("robot_n", float("nan"))
-        return body.get("grasped") is False and isfinite(force) and 0 <= force < 0.05
-
-    @staticmethod
-    def _finite_body(body):
-        pos = body.get("position")
-        vel = body.get("velocity")
-        rot = body.get("rotation")
-        if pos is None or vel is None or rot is None:
-            return False
-        if isinstance(pos, np.ndarray) and pos.shape != (3,):
-            return False
-        if isinstance(vel, np.ndarray) and vel.shape != (3,):
-            return False
-        if isinstance(rot, np.ndarray) and rot.shape != (3, 3):
-            return False
-        try:
-            if len(pos) != 3 or len(vel) != 3 or len(rot) != 3:
-                return False
-            if not (
-                isfinite(pos[0])
-                and isfinite(pos[1])
-                and isfinite(pos[2])
-                and isfinite(vel[0])
-                and isfinite(vel[1])
-                and isfinite(vel[2])
-            ):
-                return False
-            r0, r1, r2 = rot[0], rot[1], rot[2]
-            return (
-                len(r0) == 3
-                and len(r1) == 3
-                and len(r2) == 3
-                and isfinite(r0[0])
-                and isfinite(r0[1])
-                and isfinite(r0[2])
-                and isfinite(r1[0])
-                and isfinite(r1[1])
-                and isfinite(r1[2])
-                and isfinite(r2[0])
-                and isfinite(r2[1])
-                and isfinite(r2[2])
-            )
-        except (TypeError, ValueError):
-            return False
+    _finite_body = staticmethod(finite_body)
+    _released = staticmethod(released_from_robot)
 
     def _cargo_inside_uncached(self, name, state, *, released=True, check_velocity=True):
         entities = state["entities"]

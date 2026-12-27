@@ -31,7 +31,6 @@ parameters:
   dish_rim_z_local_m: 0.0190
   target_volume_min_ml: 18.0
   target_volume_max_ml: 28.0
-  target_volume_nominal_ml: 22.5
   max_spill_ml: 3.5
   # Aseptic lid clamshell corner-crack & 3D ray-vs-lid occlusion rules
   lid_radius_m: 0.0470
@@ -257,7 +256,7 @@ overrides:
 distractors:
   enabled: true
   profile: background_clutter
-  pool: ../../../shared/clutter/laboratory.yaml
+  pool: ../../../shared/clutter/laboratory_source.yaml
   count:
   - 3
   - 5

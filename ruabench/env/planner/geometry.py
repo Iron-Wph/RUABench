@@ -64,18 +64,6 @@ def rotation_distance(a, b):
     return 2 * acos(min(1.0, abs(sum(x * y for x, y in zip(a, b))) / (na * nb)))
 
 
-def bounded_rotation(q, limit):
-    norm = sqrt(sum(v * v for v in q))
-    values = tuple(v / norm for v in q)
-    if values[0] < 0:
-        values = tuple(-v for v in values)
-    angle = 2 * acos(min(1.0, max(-1.0, values[0])))
-    if angle <= limit or angle < 1e-10:
-        return values
-    scale = sin(limit / 2) / sqrt(sum(v * v for v in values[1:]))
-    return (cos(limit / 2), *(v * scale for v in values[1:]))
-
-
 def validate_rotation_path(quaternions, limit):
     if (
         isinstance(limit, (bool, np.bool_))

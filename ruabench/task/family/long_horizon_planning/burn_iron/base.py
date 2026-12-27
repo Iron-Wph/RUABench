@@ -33,7 +33,6 @@ from .sparks import (
 __all__ = [
     "DEFAULT_CONFIG",
     "Event",
-    "IronOxygenProcess",
     "IronOxygenTask",
     "IronSparkDisplay",
     "Obstacle",

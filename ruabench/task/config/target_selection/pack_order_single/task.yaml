@@ -13,13 +13,6 @@ parameters:
   required_dwell_s: 2.0
   closed_angle_tolerance_rad: 0.1745329252
   closed_rate_tolerance_rad_s: 0.08
-  fold:
-    step_rad: 0.3
-    radius_m: 0.06
-    surface_clearance_m: 0.013
-    finger_offset_m: 0.043
-    approach_m: 0.06
-    retreat_m: 0.12
   packing:
     object_ids:
     - cargo3
@@ -44,7 +37,6 @@ parameters:
     pickup_gap_m: 0.04
     pickup_min_radius_m: 0.28
     low_pickup_min_radius_m: 0.33
-    symmetric_placement_yaw: true
     slot_yaw_rad:
       cargo3: -1.5707963267948966
       cargo2: -1.5707963267948966
@@ -570,13 +562,6 @@ parameters:
   order_change_window_s:
   - 8.0
   - 18.0
-  order_slots_local_m:
-  - - -0.07
-    - 0
-    - 0
-  - - 0.02
-    - 0
-    - 0
 asset_pool:
   combinations:
     blue_tray:
@@ -717,6 +702,7 @@ entities:
   asset: ../../../../../assets/objects/items/stapler/robodojo_00000/parameters.yaml
   parameters:
     collider_contacts: false
+    realtime_collider: cargo
     simplify_convex_collider: true
     solver_position_iteration_count: 4
     solver_velocity_iteration_count: 1
@@ -804,6 +790,7 @@ overrides:
     kind: warehouse
     imports:
     - asset_path: ../../../../../assets/objects/items/shipping_carton/artvip_packing_tall/asset.usd
+      realtime_asset_path: ../../../../../assets/objects/items/shipping_carton/artvip_packing_tall_cavity/asset.usd
       prim_path: /World/ClosingCarton
       position_entity: base
   simulation:

@@ -73,77 +73,11 @@ class SampleBurette(BuretteModel):
         self.initial_receiver_ml = 0.0
         self.equivalence_ml = 1e-12
 
-    def _transport_drops(self, dt, amount, source_active):
-        """Event-exact transport/mixing for the bounded mean-inlet substep.
-
-        _discharge remains the original analytic update. Its mean inlet is
-        distributed over this <=max_step_s interval; detachments, impacts and
-        closure-tail release split the interval, with exact exponential mixing
-        between events. No positive tail volume is truncated.
-        """
-        c = self.config
-        if source_active:
-            self._nozzle_stopped_since_s = None
-        elif self._nozzle_stopped_since_s is None:
-            self._nozzle_stopped_since_s = self.time_s
-        elapsed, remaining_input, outgoing = 0.0, amount, 0.0
-        q = amount / dt
-        while elapsed < dt:
-            now = self.time_s + elapsed
-            remaining = dt - elapsed
-            full_in = (
-                max(0.0, c.drop_volume_ml - self.nozzle_ml) / q
-                if q > 0
-                else (0.0 if self.nozzle_ml >= c.drop_volume_ml else float("inf"))
-            )
-            earliest_arrival = min(
-                (drop["arrival_time_s"] for drop in self._flights), default=float("inf")
-            )
-            arrival_in = max(0.0, earliest_arrival - now)
-            drain_in = (
-                max(0.0, self._nozzle_stopped_since_s + c.nozzle_drain_delay_s - now)
-                if self.nozzle_ml > 0 and self._nozzle_stopped_since_s is not None
-                else float("inf")
-            )
-            step = min(remaining, full_in, arrival_in, drain_in)
-            full_due, arrival_due, drain_due = (
-                full_in <= step,
-                arrival_in <= step,
-                drain_in <= step,
-            )
-            self._mix_pending(step)
-            incoming = remaining_input if step == remaining else min(remaining_input, q * step)
-            self.nozzle_ml += incoming
-            remaining_input = max(0.0, remaining_input - incoming)
-            elapsed = dt if step == remaining else elapsed + step
-            event_time = self.time_s + elapsed
-            if arrival_due:
-                arrived = [
-                    drop for drop in self._flights if drop["arrival_time_s"] <= earliest_arrival
-                ]
-                self._flights = [
-                    drop for drop in self._flights if drop["arrival_time_s"] > earliest_arrival
-                ]
-                delivered = sum(drop["volume_ml"] for drop in arrived)
-                if self.collecting:
-                    self.pending_ml += delivered
-                else:
-                    self.waste_ml += delivered
-                outgoing += delivered
-            if full_due:
-                volume = min(c.drop_volume_ml, self.nozzle_ml)
-                self.nozzle_ml = max(0.0, self.nozzle_ml - volume)
-                self._detach(event_time, volume)
-            if drain_due and self.nozzle_ml > 0:
-                volume, self.nozzle_ml = self.nozzle_ml, 0.0
-                self._detach(event_time, volume)
-            if step == 0 and not (full_due or arrival_due or drain_due):
-                raise RuntimeError("drop transport event made no progress")
-        # Emptying an open reservoir also starts finite-time tail drainage.
-        if source_active and self.reservoir_ml <= 0:
-            self._nozzle_stopped_since_s = self.time_s + dt
-        self.line_ml = self.nozzle_ml + sum(drop["volume_ml"] for drop in self._flights)
-        return outgoing
+    def _receive_drop(self, delivered):
+        if self.collecting:
+            self.pending_ml += delivered
+        else:
+            self.waste_ml += delivered
 
     @property
     def committed_ml(self):

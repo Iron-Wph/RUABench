@@ -1,7 +1,5 @@
 """Public entry point for the cuRobo motion planner subpackage."""
 
-from time import monotonic as monotonic
-
 from ruabench.env.planner.curobo.backend import CuroboBackend as CuroboBackend
 from ruabench.env.planner.curobo.geometry import (
     ColliderGeometry as ColliderGeometry,
@@ -84,11 +82,3 @@ from ruabench.env.planner.curobo.scene import (
 from ruabench.env.planner.curobo.scene import (
     measured_carried_entities as measured_carried_entities,
 )
-
-
-def _reply_clock():
-    return monotonic()
-
-
-# Resolve the facade clock dynamically so tests can monkeypatch curobo.monotonic.
-ProcessPlanner._reply_clock = staticmethod(_reply_clock)

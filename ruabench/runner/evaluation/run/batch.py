@@ -20,8 +20,8 @@ from typing import Any
 
 import numpy as np
 
+from ruabench.core.io import write_json_atomic
 from ruabench.runner.evaluation.metrics.anytime import verify_progress
-from ruabench.runner.evaluation.metrics.episode_metrics import write_json_atomic
 from ruabench.runner.evaluation.policy_spec import PolicySpec, default_contract_for, resolve_entry
 from ruabench.runner.evaluation.report.summary import summarize_results
 from ruabench.runner.evaluation.report.table import write_summary_tables
@@ -92,6 +92,9 @@ def _trial_env(
     env["CUDA_VISIBLE_DEVICES"] = str(gpu)
     env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
     env["RUABENCH_USD_ASSETS"] = str(assets)
+    # Workers start in HERE, which may differ from the caller's working directory.
+    if root := env.get("RUABENCH_REALTIME_COLLIDERS", "").strip():
+        env["RUABENCH_REALTIME_COLLIDERS"] = str(Path(root).expanduser().resolve())
     if spec.endpoint_env and endpoint is not None:
         env[spec.endpoint_env] = endpoint
     if spec.contract_env and contract is not None:
@@ -180,29 +183,6 @@ def _policy_config(command):
     return json.loads(subprocess.check_output([*command, "--check-config"], text=True))
 
 
-def run_policy_commands(commands, log):
-    """Check the effective seed plan before launching the first episode in a suite."""
-    plans = []
-    seen = set()
-    for command in commands:
-        config = None
-        if _policy_mode(command) == "realtime":
-            config = _policy_config(command)
-            task, scene = config["task"]["id"], config["environment"]["scene"]["kind"]
-            method = config["run"].get("evaluation_method") or command[0]
-            for seed in config["run"]["seeds"]:
-                condition = (method, task, scene, seed)
-                if condition in seen:
-                    raise ValueError(
-                        f"Overlapping realtime seed {seed} for {task}/{scene}. "
-                        "Choose non-overlapping batch start seeds for this environment count."
-                    )
-                seen.add(condition)
-        plans.append((command, config))
-    for command, config in plans:
-        run_policy_command(command, log, config=config)
-
-
 def run_policy_command(command, log, *, config=None):
     """Preserve the policy batch launch ledger as well as the retry settlement."""
     output = Path(command[-1])
@@ -246,6 +226,8 @@ def run_policy_command(command, log, *, config=None):
                 seeds=list(attempt_seeds),
                 num_envs=len(attempt_seeds),
             )
+            # The worker resolves the installed version after sampling its assets.
+            runtime.pop("collider_pack_version", None)
             retry_config = output / "retry-1-runtime.yaml"
             write_json_atomic(retry_config, runtime)
             index = flags.index("--seed")
@@ -435,6 +417,18 @@ def run_suite(spec: PolicySpec, args: argparse.Namespace, *, extra=()) -> int:
             _, _, terminal = write_summary_tables(root, paths)
             print(terminal, flush=True)
     return 1 if failures else 0
+
+
+def _check_collider_version(recorded, assets, trial):
+    # Explicit null means the sampled scene did not need a pack. Legacy receipts
+    # lack this distinction and can still be read by --summary.
+    if "collider_pack_version" not in recorded:
+        raise ValueError(f"missing collider_pack_version for completed realtime trial: {trial}")
+    version = recorded["collider_pack_version"]
+    if version is not None:
+        from ruabench.env.scene.assets.realtime_colliders import load_manifest
+
+        load_manifest(assets_root=assets, pack_version=version)
 
 
 def _run_tier(spec, args, tier, extra, *, written_summaries=None):
@@ -777,16 +771,23 @@ def _run_tier(spec, args, tier, extra, *, written_summaries=None):
         use_local_checkout_assets=explicit_cache is None,
     )
 
-    def _is_completed(row, trial):
+    def completed_receipt(row, trial):
         done = trial / "completed.json"
         if not done.is_file():
-            return False
-        try:
-            return identity_matches(read_json(done), identity_for(row))
-        except (OSError, ValueError):
-            return False
+            return None
+        recorded = read_json(done)
+        if not identity_matches(recorded, identity_for(row)):
+            raise ValueError(f"changed evaluation inputs for completed trial: {trial}")
+        if tier["mode"] == "realtime":
+            _check_collider_version(recorded, assets, trial)
+        return recorded
 
-    all_completed = args.run and all(_is_completed(row, trial_directory(row)) for row in rows)
+    # Check all existing receipts before starting any missing trials.
+    all_completed = args.run
+    if args.run:
+        for row in rows:
+            if completed_receipt(row, trial_directory(row)) is None:
+                all_completed = False
     server_metadata = None
     if endpoint and spec.probe_path and not args.skip_endpoint_probe and not all_completed:
         if spec.checkpoint_metadata_key and (args.checkpoint or default_ckpt):
@@ -821,11 +822,9 @@ def _run_tier(spec, args, tier, extra, *, written_summaries=None):
     failed_log = tier_root / "failed_trials.tsv"
     for row, layout, trial in trials():
         tid = trial_id(row)
-        ident = identity_for(row)
         with trial_lock(trial):
             done = trial / "completed.json"
-            if done.is_file() and identity_matches(read_json(done), ident):
-                recorded = read_json(done)
+            if (recorded := completed_receipt(row, trial)) is not None:
                 validate_completed_trial(
                     trial,
                     row,
@@ -838,8 +837,7 @@ def _run_tier(spec, args, tier, extra, *, written_summaries=None):
                 )
                 print(f"SKIP_COMPLETED {tid} ({tier['difficulty']})", flush=True)
                 continue
-            if done.is_file():
-                raise ValueError(f"changed evaluation inputs for completed trial: {trial}")
+            ident = identity_for(row)
             if trial.is_dir():
                 if not any(
                     (trial / name).is_file() for name in ("started.json", "incomplete.json")
@@ -890,6 +888,9 @@ def _run_tier(spec, args, tier, extra, *, written_summaries=None):
                 ):
                     raise ValueError(f"AT-Score budget differs from fixed layout: {trial}")
 
+                execution = metrics.get("execution") or {}
+                if tier["mode"] == "realtime" and "collider_pack_version" in execution:
+                    ident["collider_pack_version"] = execution["collider_pack_version"]
                 write_json_atomic(
                     done,
                     {

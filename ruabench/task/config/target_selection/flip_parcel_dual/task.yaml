@@ -26,16 +26,11 @@ parameters:
   relative_speed_limit_m_s: 0.035
   angular_speed_limit_rad_s: 0.3
   lost_height_m: 0.5
-  window_duration_s: 26.0
   window_exit_y_m: 0.55
   free_travel_m: 0.025
   push_excess_m: 0.01
   cooperative_rotation_rad: 2.6
   downstream_travel_m: 0.025
-  manipulation_center_m:
-  - 0
-  - 0.06
-  - 0.96
   reject_bin_id: reject_bin
   bin_interior_half_size:
   - 0.081

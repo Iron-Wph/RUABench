@@ -239,6 +239,7 @@ def sample_background_clutter(
     accept=None,
     _attempt=0,
     dual_arm=False,
+    realtime_colliders=False,
 ):
     spec = (
         OmegaConf.to_container(declaration, resolve=True)
@@ -268,6 +269,7 @@ def sample_background_clutter(
             accept=accept,
             _attempt=_attempt + 1,
             dual_arm=dual_arm,
+            realtime_colliders=realtime_colliders,
         )
 
     by_id = {e.entity_id: e for e in entities}
@@ -408,6 +410,8 @@ def sample_background_clutter(
             on_conveyor = region["support"] == "conveyor" or (
                 dual_arm and support_role == "conveyor"
             )
+            if realtime_colliders and (dual_arm or item.get("realtime_collider")):
+                params["realtime_collider"] = True
             if dual_arm:
                 params["simplify_convex_collider"] = True
             if on_conveyor:

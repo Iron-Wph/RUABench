@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ruabench.core.geom import unit_quat_to_rot
 from ruabench.core.state import contact_forces_by_arm
 from ruabench.core.types import Pose
 
@@ -10,14 +11,7 @@ from .schema import MEASUREMENT_SCHEMA, lid_angle
 
 
 def rotation(pose):
-    w, x, y, z = pose.orientation_wxyz
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ]
-    )
+    return unit_quat_to_rot(pose.orientation_wxyz)
 
 
 class _VisualMeshRaycaster:

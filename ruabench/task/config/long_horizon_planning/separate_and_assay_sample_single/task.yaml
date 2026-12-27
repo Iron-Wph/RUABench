@@ -260,7 +260,6 @@ overrides:
     settings:
       enable_translucency: true
       carb_settings:
-        /app/useFabricSceneDelegate: false
         /rtx/translucency/worldEps: 0.0
         /rtx/translucency/reflectAtAllBounce: false
 

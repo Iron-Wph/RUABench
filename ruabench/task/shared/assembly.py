@@ -55,11 +55,16 @@ def touching_paths(state, first_paths, second):
             opposite.add(b)
     if not opposite:
         return []
-    return [
-        path
-        for path in first_paths
-        if any(other == path or other.startswith(path + "/") for other in opposite)
-    ]
+    # A collider matches its own path and each slash-delimited ancestor.
+    # Index them once per contact set, then retain caller order and duplicates.
+    matches = set()
+    for path in opposite:
+        while path not in matches:
+            matches.add(path)
+            path, separator, _ = path.rpartition("/")
+            if not separator:
+                break
+    return [path for path in first_paths if path in matches]
 
 
 def assembly_seated(state, i, j, *, z_bounds=None, xy_limits_m=(0.045, 0.038)):

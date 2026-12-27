@@ -23,8 +23,15 @@ import numpy as np
 
 from ruabench.core.config import as_float
 from ruabench.core.language import instruction_template
-from ruabench.core.types import Pose
 from ruabench.task.base import ContinuousTask, TaskResult, TaskStatus
+from ruabench.task.shared.domain.kitting import (
+    any_robot_contact,
+    confirmed_grasp,
+    frozen_entity,
+    frozen_point,
+    relative_speed,
+)
+from ruabench.task.shared.dwell import duration_reached
 from ruabench.task.shared.placement import relative_quaternion_transform
 from ruabench.task.shared.scoring import measured_progress
 from ruabench.task.shared.scoring.score_window import ScoreWindow
@@ -48,74 +55,12 @@ HACKING_FAILURES = frozenset(
 )
 
 
-def pose(entity) -> Pose:
-    return Pose(tuple(entity["position"]), tuple(entity.get("orientation_wxyz", (1, 0, 0, 0))))
-
-
-def speed(entity) -> float:
-    return sqrt(sum(v * v for v in entity["velocity"]))
-
-
-def relative_speed(entity, reference) -> float:
-    return sqrt(sum((a - b) ** 2 for a, b in zip(entity["velocity"], reference["velocity"])))
-
-
-def finger_force(entity) -> float:
-    forces = entity.get("contact_force_n") or {}
-    return max(forces.get("left_finger_n", 0.0), forces.get("right_finger_n", 0.0))
-
-
-def robot_contact_force(entity) -> float:
-    forces = entity.get("contact_force_n") or {}
-    return max(
-        forces.get("left_finger_n", 0.0),
-        forces.get("right_finger_n", 0.0),
-        forces.get("robot_n", 0.0),
-    )
-
-
-def confirmed_grasp(entity) -> bool:
-    """A gripper is actively grasping or pinching this object with finger contact."""
-    return bool(entity.get("grasped", False)) or finger_force(entity) > 0.1
-
-
-def any_robot_contact(entity) -> bool:
-    """Any gripper finger or robot link is contacting this object right now."""
-    return bool(entity.get("grasped", False)) or robot_contact_force(entity) > 0.1
-
-
-touched = any_robot_contact
-
-
-def _frozen_point(value):
-    return None if value is None else tuple(float(v) for v in value)
-
-
-def _frozen_entity(row):
-    """Copy only the immutable scoring inputs out of one substep row."""
-    return MappingProxyType(
-        {
-            "position": tuple(float(v) for v in row["position"]),
-            "orientation_wxyz": tuple(
-                float(v) for v in row.get("orientation_wxyz", (1.0, 0.0, 0.0, 0.0))
-            ),
-            "velocity": tuple(float(v) for v in row.get("velocity", (0.0, 0.0, 0.0))),
-            "half_size": tuple(float(v) for v in row.get("half_size", (0.0, 0.0, 0.0))),
-            "grasped": bool(row.get("grasped", False)),
-            "contact_force_n": MappingProxyType(dict(row.get("contact_force_n") or {})),
-            "support_contact_n": MappingProxyType(dict(row.get("support_contact_n") or {})),
-        }
-    )
-
-
 class OrderKitTask(ContinuousTask):
     task_id = "B-ORDER-KIT-01"
     sample_asset_choices = True
     instruction = instruction_template("B-ORDER-KIT-01")
     config_fields = ContinuousTask.config_fields | frozenset(
         {
-            "connector_arm",
-            "washer_arm",
             "box_id",
             "hood_id",
             "screen_id",
@@ -125,8 +70,6 @@ class OrderKitTask(ContinuousTask):
             "washer_slots_m",
             "slot_jitter_m",
             "min_slot_separation_m",
-            "connector_slot_box_m",
-            "washer_slot_box_m",
             "connector_x_bounds_m",
             "washer_x_bounds_m",
             "interior_half_y_m",
@@ -139,13 +82,9 @@ class OrderKitTask(ContinuousTask):
             "settled_speed_m_s",
             "lost_height_m",
             "window_s",
-            "place_clearance_m",
-            "place_clearance_by_role_m",
-            "above_rim_clearance_m",
             "belt_speed_m_s",
             "conveyor_id",
             "reach_y_m",
-            "washer_ready_y_m",
             "minimum_travel_m",
         }
     )
@@ -155,8 +94,6 @@ class OrderKitTask(ContinuousTask):
     def validate_config(self) -> None:
         super().validate_config()
         c = self.config
-        if not c.connector_arm or not c.washer_arm or c.connector_arm == c.washer_arm:
-            raise ValueError("connector_arm and washer_arm must name two distinct arms")
         for name in (
             "table_height_m",
             "floor_height_m",
@@ -165,8 +102,6 @@ class OrderKitTask(ContinuousTask):
             "spare_move_tolerance_m",
             "settled_speed_m_s",
             "lost_height_m",
-            "place_clearance_m",
-            "above_rim_clearance_m",
             "interior_half_y_m",
             "min_slot_separation_m",
         ):
@@ -186,30 +121,7 @@ class OrderKitTask(ContinuousTask):
             or jitter < 0
         ):
             raise ValueError("slot_jitter_m must be finite and nonnegative")
-        by_role = c.get("place_clearance_by_role_m", {})
-        if not hasattr(by_role, "items") or any(
-            role not in {"connector", "washer"}
-            or (
-                not isinstance(v, (int, float, np.integer, np.floating))
-                or isinstance(v, (bool, np.bool_))
-            )
-            or not isfinite(v)
-            or v <= 0
-            for role, v in by_role.items()
-        ):
-            raise ValueError("place_clearance_by_role_m needs positive values for connector/washer")
 
-        for name in ("connector_slot_box_m", "washer_slot_box_m"):
-            vals = c[name]
-            if len(vals) != 2 or any(
-                (
-                    not isinstance(v, (int, float, np.integer, np.floating))
-                    or isinstance(v, (bool, np.bool_))
-                )
-                or not isfinite(v)
-                for v in vals
-            ):
-                raise ValueError(f"{name} requires two finite coordinates")
         for name in ("connector_x_bounds_m", "washer_x_bounds_m"):
             b = c[name]
             if (
@@ -228,16 +140,6 @@ class OrderKitTask(ContinuousTask):
         # Physical compartments must be disjoint across the divider wall.
         if c.washer_x_bounds_m[1] > c.connector_x_bounds_m[0]:
             raise ValueError("washer and connector compartment X bounds must not overlap")
-        if not (
-            c.connector_x_bounds_m[0] < c.connector_slot_box_m[0] < c.connector_x_bounds_m[1]
-            and abs(c.connector_slot_box_m[1]) < c.interior_half_y_m
-        ):
-            raise ValueError("connector_slot_box_m must lie inside connector compartment")
-        if not (
-            c.washer_x_bounds_m[0] < c.washer_slot_box_m[0] < c.washer_x_bounds_m[1]
-            and abs(c.washer_slot_box_m[1]) < c.interior_half_y_m
-        ):
-            raise ValueError("washer_slot_box_m must lie inside washer compartment")
 
         connectors = list(c.connector_ids)
         washers = list(c.washer_ids)
@@ -295,17 +197,9 @@ class OrderKitTask(ContinuousTask):
                 or isinstance(reveal_y, (bool, np.bool_))
             ) or not isfinite(reveal_y):
                 raise ValueError("reveal_y_m must be finite")
-            washer_ready_y = c.get("washer_ready_y_m", reveal_y)
-            if (
-                not isinstance(washer_ready_y, (int, float, np.integer, np.floating))
-                or isinstance(washer_ready_y, (bool, np.bool_))
-            ) or not isfinite(washer_ready_y):
-                raise ValueError("washer_ready_y_m must be finite")
             box_y0 = self.spec(c.box_id).position[1]
-            if not (bounds[0] <= box_y0 < reveal_y <= washer_ready_y < bounds[1]):
-                raise ValueError(
-                    "moving box requires box_y0 < reveal_y_m <= washer_ready_y_m < reach_y_m[1]"
-                )
+            if not (bounds[0] <= box_y0 < reveal_y < bounds[1]):
+                raise ValueError("moving box requires box_y0 < reveal_y_m < reach_y_m[1]")
             travel = c.get("minimum_travel_m", 0.0)
             if (
                 (
@@ -674,7 +568,9 @@ class OrderKitTask(ContinuousTask):
             if supported
             else (now if self.unsupported_since is None else self.unsupported_since)
         )
-        if self.unsupported_since is not None and now - self.unsupported_since >= 0.8 - 1e-9:
+        if self.unsupported_since is not None and duration_reached(
+            now - self.unsupported_since, 0.8
+        ):
             self._record_failure("box_left_conveyor")
 
     def _substep_guards_ok(self, pos, *, scene=None, dt=0.0, parts=None) -> bool:
@@ -744,11 +640,11 @@ class OrderKitTask(ContinuousTask):
         if self.process["failure"] or self._terminal_result is not None:
             return None
         c = self.config
-        pos = _frozen_point(
+        pos = frozen_point(
             substep_local_position(scene, self._moving_box, dt) if self._moving_box else None
         )
         parts = {
-            name: _frozen_point(substep_local_position(scene, name, dt))
+            name: frozen_point(substep_local_position(scene, name, dt))
             for name in self._monitored_parts
         }
         # At 200 Hz update consumes a pose one step later, so the last pose in
@@ -757,7 +653,7 @@ class OrderKitTask(ContinuousTask):
             return (now, pos, parts, None, None)
         names = (c.box_id, *self._monitored_parts)
         rows = scene.read_substep_state(names, dt, now)["entities"]
-        frozen = {name: _frozen_entity(rows[name]) for name in names}
+        frozen = {name: frozen_entity(rows[name]) for name in names}
         # The inactive branch's scalar support read equals the row norm; reuse
         # the already-captured box row instead of asking the scene again.
         support = (
@@ -840,7 +736,7 @@ class OrderKitTask(ContinuousTask):
     def _advance_reveal(self, y, dt):
         p, c = self.process, self.config
         p["visible_s"] = p["visible_s"] + dt if y >= c.reveal_y_m else 0.0
-        if p["visible_s"] >= c.reveal_dwell_s - 1e-9:
+        if duration_reached(p["visible_s"], c.reveal_dwell_s):
             p.update(revealed=True, stage="revealed")
 
     def _score_parts(self, entities, supported, now):
@@ -880,9 +776,8 @@ class OrderKitTask(ContinuousTask):
             # duration is reached, even if a fresh 5 ms contact arrived with
             # that same sample.  Lock the first terminal before recomputing
             # readiness so a later touch inside this 20 Hz batch cannot undo it.
-            if (
-                self.success_since is not None
-                and now - self.success_since >= c.required_dwell_s - 1e-9
+            if self.success_since is not None and duration_reached(
+                now - self.success_since, c.required_dwell_s
             ):
                 self._terminal_result = (
                     TaskStatus.SUCCESS,
@@ -983,9 +878,8 @@ class OrderKitTask(ContinuousTask):
         metrics = self._metrics_for(state["entities"], state["sim_time_s"])
         if p["failure"]:
             return TaskResult(TaskStatus.FAILURE, p["failure"], metrics)
-        if (
-            self.success_since is not None
-            and state["sim_time_s"] - self.success_since >= c.required_dwell_s - 1e-9
+        if self.success_since is not None and duration_reached(
+            state["sim_time_s"] - self.success_since, c.required_dwell_s
         ):
             self._terminal_result = (
                 TaskStatus.SUCCESS,

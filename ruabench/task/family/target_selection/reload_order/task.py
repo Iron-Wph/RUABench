@@ -29,7 +29,7 @@ from ruabench.task.shared.scoring import (
 )
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
-__all__ = ["OrderTask", "Task", "order_revealed"]
+__all__ = ["Task", "order_revealed"]
 
 
 def order_countdown(deadline_s, now_s):

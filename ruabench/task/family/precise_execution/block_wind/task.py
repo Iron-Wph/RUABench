@@ -18,22 +18,14 @@ from ruabench.task.shared.scoring import CumulativeSubtaskScore
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.substep_guards import substep_local_position
 
-__all__ = [
-    "COVERAGE_RADIUS_FRACTION",
-    "SCREEN_UP_COSINE_MIN",
-    "WindShieldTask",
-    "coverage",
-    "coverage_samples",
-    "sample_separated_lateral",
-    "small_panel_separation_guard",
-]
+__all__ = ["coverage"]
 
 # Keep balls in place with a released shield under a bounded wind model.
 
 
 COVERAGE_RADIUS_FRACTION = 0.65
 SCREEN_UP_COSINE_MIN = 0.98
-ROBOT_BALL_FORCE_TOLERANCE_N = 1e-6
+ROBOT_BALL_FORCE_TOLERANCE_N = 1e-4
 
 
 def sample_separated_lateral(rng, bounds, gap, previous):

@@ -16,7 +16,7 @@ from ruabench.env.scene.appearance import (
 )
 from ruabench.env.scene.appearance import sample_appearance as sample_appearance
 from ruabench.env.scene.appearance import sample_background as sample_background
-from ruabench.env.scene.assets import UsdAssetLoader
+from ruabench.env.scene.assets import UsdAssetLoader, collider_policy_for_mode
 from ruabench.env.scene.assets import expand_entity as expand_entity
 from ruabench.env.scene.objects import (
     ObjectFactory,
@@ -89,7 +89,10 @@ def scene_prim_path(path, namespace):
 
 
 class SceneLoader:
-    def __init__(self, config):
+    def __init__(self, config, *, collider_policy=None):
+        self.collider_policy = (
+            collider_policy_for_mode("offline") if collider_policy is None else collider_policy
+        )
         self.config = config
         self.data = {"camera": {}}
 
@@ -257,24 +260,14 @@ class SceneLoader:
             if "position_entity" in declaration:
                 positions = {entity.entity_id: entity.position for entity in spec.entities}
                 declaration["position"] = positions[declaration.pop("position_entity")]
-            room_shell = declaration.pop("room_shell", False)
-            imported = UsdAssetLoader(sim.stage).load(path, target, **declaration)
-            if room_shell:
-                imported["room_shell"] = True
+            imported = self.collider_policy.load_import(
+                UsdAssetLoader(sim.stage), path, target, **declaration
+            )
             loaded.append(imported)
         if declarations is not None:
             loaded = [*self.data.get("imports", ()), *loaded]
         if loaded or "imports" in self.data:
             self.data["imports"] = loaded
-        if any(item.get("room_shell") for item in loaded):
-            from ruabench.env.scene.backgrounds import normalize_room_imports
-
-            normalize_room_imports(
-                sim.stage,
-                scene_prim_path("/World/Workcell", namespace),
-                loaded,
-                replacing_room=bool(self.config.get("room")),
-            )
         return self
 
 
@@ -289,10 +282,10 @@ class ResetContext:
 
 
 class SceneManager(SceneStateReads):
-    def __init__(self, config, *, contact_enabled=False):
+    def __init__(self, config, *, contact_enabled=False, collider_policy=None):
         self.config = config
         self.contact_enabled = contact_enabled
-        self.loader = SceneLoader(config)
+        self.loader = SceneLoader(config, collider_policy=collider_policy)
         self.objects = {}
         self.devices = {}
         self.entity_specs = {}
@@ -463,6 +456,7 @@ class SceneManager(SceneStateReads):
         }
         factory = ObjectFactory(
             self.sim,
+            collider_policy=self.loader.collider_policy,
             contact_paths=contact_paths if self.contact_enabled else (),
             robot_contact_paths=robot_contact_paths,
             support_aliases=self.loader.data.get("support_contact_aliases", {}),

@@ -21,13 +21,10 @@ from ruabench.task.shared.domain.basket_recovery import (
     BASKET_LAYOUT_DEFAULTS as _BASKET_LAYOUT_DEFAULTS,
 )
 from ruabench.task.shared.domain.basket_recovery import BasketRecoveryBase
-from ruabench.task.shared.domain.basket_recovery import exit_time as _exit_time
 from ruabench.task.shared.dwell import duration_reached
 from ruabench.task.shared.predicates import grasp_contact_n, max_hand_contact_n
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.substep_guards import substep_local_position
-
-__all__ = ["BasketRecoveryTask", "_exit_time"]
 
 # Timed, independently aimed tabletop projectiles with physical recovery.
 

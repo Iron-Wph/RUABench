@@ -45,7 +45,7 @@ class ColdRetrieveDualTask(CumulativeSubtaskScore, ColdRetrieveTaskBase):
         if self._arx5_layout and not getattr(self, "_arx5_config_adapted", False):
             from omegaconf import OmegaConf
 
-            # Clone the read-only OmegaConf config for ARX5 while leaving dual_panda untouched.
+            # Clone the read-only config before adapting the cabinet layout for ARX5.
             raw = OmegaConf.to_container(self.config, resolve=True)
             for entity in raw.get("entities", ()):
                 eid = entity.get("entity_id")
@@ -119,6 +119,27 @@ class ColdRetrieveDualTask(CumulativeSubtaskScore, ColdRetrieveTaskBase):
                 )
             entities.append(replace(entity, parameters=params))
         self.definitions = tuple(entities)
+
+    def scene_spec(self):
+        # Apply the dual grasp layer after both independent draws and recipe overrides.
+        spec = super().scene_spec()
+        soda = "chilled_food_robodojo_green_soda"
+        soda_paths = {
+            e.parameters["usd_path"]
+            for e in self.definitions
+            if e.asset_id == soda and e.parameters.get("usd_path")
+        }
+        entities = []
+        for entity in spec.entities:
+            params = entity.parameters
+            if (
+                entity.entity_id in ("food0", "decoy_bottle0")
+                and params.get("realtime_collider", self.uses_realtime_colliders) is True
+                and (entity.asset_id == soda or params.get("usd_path") in soda_paths)
+            ):
+                entity = replace(entity, parameters={**params, "realtime_collider": "dual"})
+            entities.append(entity)
+        return replace(spec, entities=tuple(entities))
 
     def validate_config(self):
         super().validate_config()

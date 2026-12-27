@@ -67,8 +67,6 @@ class BasketRecoveryBase(WeightedSubtaskScore, BaseTask):
             "center_speed_boost",
             "nominal_window_s",
             "pickup_bounds_xy_m",
-            "intercept_lead_s",
-            "initial_intercept_lead_s",
         }
     )
 

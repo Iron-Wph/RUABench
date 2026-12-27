@@ -1,0 +1,21 @@
+{
+  "host": "simulation-host",
+  "user": null,
+  "ssh_port": null,
+  "identity_file": null,
+  "jump_host": null,
+  "remote_profile": "skydive",
+  "tactile": false,
+  "connect_timeout": 8,
+  "port": 8765,
+  "external_camera": "external",
+  "wrist_camera": null,
+  "preview": "standard",
+  "codec": "auto",
+  "encoder": "nvenc",
+  "idle": true,
+  "task": null,
+  "mode": "offline",
+  "seed": 100064,
+  "gpu": null
+}

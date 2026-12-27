@@ -439,6 +439,7 @@ entities:
     collider_contacts: false
     allow_sleep: true
     simplify_convex_collider: true
+    realtime_collider: original
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
     rigid_properties:
@@ -461,6 +462,7 @@ entities:
     collider_contacts: false
     allow_sleep: true
     simplify_convex_collider: true
+    realtime_collider: original
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
     rigid_properties:
@@ -483,6 +485,7 @@ entities:
     collider_contacts: false
     allow_sleep: true
     simplify_convex_collider: true
+    realtime_collider: original
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
     rigid_properties:
@@ -505,6 +508,7 @@ entities:
     collider_contacts: false
     allow_sleep: true
     simplify_convex_collider: true
+    realtime_collider: original
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
     rigid_properties:
@@ -527,6 +531,7 @@ entities:
     collider_contacts: false
     allow_sleep: true
     simplify_convex_collider: true
+    realtime_collider: original
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
     rigid_properties:
@@ -549,6 +554,7 @@ entities:
     collider_contacts: false
     allow_sleep: true
     simplify_convex_collider: true
+    realtime_collider: original
     solver_position_iteration_count: 1
     solver_velocity_iteration_count: 1
     rigid_properties:

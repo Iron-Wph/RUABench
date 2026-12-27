@@ -101,6 +101,7 @@ entities:
   - 0.81
   asset: ../../../../../assets/objects/items/embodiedgen_stamp/s02/parameters.yaml
   parameters:
+    realtime_collider: original
     support_contacts:
     - carrier0
     robot_contact: true

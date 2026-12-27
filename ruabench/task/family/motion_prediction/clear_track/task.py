@@ -20,7 +20,7 @@ from ruabench.task.shared.predicates import supported as supported
 from ruabench.task.shared.scoring import weighted_score
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 
-__all__ = ["Task", "TrackClearTask", "sample_track_arcs"]
+__all__ = ["Task", "TrackClearTask"]
 
 # A force-driven miniature train remains subject to rails and real obstacles.
 

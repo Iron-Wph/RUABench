@@ -16,8 +16,6 @@ from ruabench.task.shared.scoring import CumulativeSubtaskScore
 from ruabench.task.shared.scoring.score_window import ScoreWindow
 from ruabench.task.shared.substep_guards import substep_local_position
 
-__all__ = ["LidPropTask", "ScoredLidPropTask"]
-
 # Support a gravity-closing toolbox lid with a removable rigid prop.
 
 

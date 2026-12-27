@@ -1,4 +1,4 @@
-"""Pure, simulation-independent task contracts and compatibility adapters."""
+"""Pure, simulation-independent task contracts."""
 
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -10,7 +10,6 @@ from typing import (
     Protocol,
     Sequence,
     TypedDict,
-    cast,
 )
 
 from ruabench.core.config import as_int
@@ -22,7 +21,6 @@ __all__ = [
     "SubstepEventHook",
     "SubstepHook",
     "SubtaskChecks",
-    "TaskCapabilities",
     "TaskContract",
     "TaskResetContext",
     "TaskResult",
@@ -30,7 +28,6 @@ __all__ = [
     "TaskStatus",
     "VisualHook",
     "copy_state_fields",
-    "task_contract",
 ]
 
 
@@ -105,17 +102,6 @@ class TaskResult:
         object.__setattr__(self, "score", score)
 
 
-@dataclass(frozen=True)
-class TaskCapabilities:
-    """Declarative boolean switches controlling runtime execution."""
-
-    requires_scene_queries: bool = False
-    measure_arm_contacts: bool = False
-    use_paired_state_snapshot: bool = True
-    evaluate_before_state_fields: bool = False
-    run_to_task_terminal: bool = False
-
-
 class SubstepHook(Protocol):
     def __call__(self, scene: Any, dt: float, /) -> None: ...
 
@@ -133,7 +119,7 @@ class FrameProcessor(Protocol):
 
 
 class TaskContract:
-    """Default declarative capabilities and hooks shared by tasks and runtime adapters."""
+    """Default runtime flags and hooks for tasks."""
 
     requires_scene_queries: bool = False
     measure_arm_contacts: bool = False
@@ -169,17 +155,7 @@ class TaskContract:
     begin_score_window: Callable[[int], Any] | None = None
 
     sampled: Mapping[str, Any]
-    _cached_world_extra: tuple[Mapping[str, Any], Mapping[str, Any]] | None = None
     _initial_episode_seed: int | None = None
-
-    def capabilities(self) -> TaskCapabilities:
-        return TaskCapabilities(
-            requires_scene_queries=self.requires_scene_queries,
-            measure_arm_contacts=self.measure_arm_contacts,
-            use_paired_state_snapshot=self.use_paired_state_snapshot,
-            evaluate_before_state_fields=self.evaluate_before_state_fields,
-            run_to_task_terminal=self.run_to_task_terminal,
-        )
 
     @property
     def has_frame_processors(self) -> bool:
@@ -188,32 +164,3 @@ class TaskContract:
             cls is not TaskContract and "frame_processors" in vars(cls)
             for cls in type(self).__mro__
         )
-
-
-class _TaskContractAdapter:
-    """Supply contract defaults for lightweight tasks that do not inherit BaseTask."""
-
-    __slots__ = ("_source",)
-
-    def __init__(self, source: object):
-        self._source = source
-
-    def __getattr__(self, name: str) -> Any:
-        try:
-            return getattr(self._source, name)
-        except AttributeError:
-            return getattr(TaskContract, name)
-
-    @property
-    def has_frame_processors(self) -> bool:
-        return hasattr(self._source, "frame_processors")
-
-    def capabilities(self) -> TaskCapabilities:
-        return TaskContract.capabilities(cast(TaskContract, self))
-
-
-def task_contract(task: object) -> TaskContract:
-    """Use the task directly, with a compatibility adapter only for non-TaskContract objects."""
-    if isinstance(task, TaskContract):
-        return task
-    return cast(TaskContract, _TaskContractAdapter(task))
