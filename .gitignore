@@ -17,6 +17,7 @@ MUJOCO_LOG.TXT
 .DS_Store
 ._*
 /assets
+/layouts/
 .cache/
 /external_assets/
 

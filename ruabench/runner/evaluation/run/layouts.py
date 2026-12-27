@@ -327,7 +327,7 @@ def load_layout_source(
         return path
 
     version = read_json(local_file("version.json"))
-    manifest = local_file(f"embodiments/{embodiment}/manifest.json")
+    manifest = local_file(f"{embodiment}/manifest.json")
     return version, manifest, read_json(manifest), local_file
 
 

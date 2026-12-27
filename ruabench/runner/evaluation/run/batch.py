@@ -679,7 +679,7 @@ def _run_tier(spec, args, tier, extra, *, written_summaries=None):
         print(terminal, flush=True)
 
     def checked_layout(row):
-        layout = fetch(f"embodiments/{embodiment}/{row['path']}")
+        layout = fetch(f"{embodiment}/{row['path']}")
         check_layout(
             layout,
             row,
