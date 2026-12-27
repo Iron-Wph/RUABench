@@ -90,7 +90,7 @@ python3 start.py --config settings.lab.json --open
 | `task` | `null` | 服务器目录中的完整任务编号。未指定时默认选中目录首项。 |
 | `mode` | `"offline"` | 逐步模式会在指令间停表。`low`、`medium`、`realtime` 分别按 ⅛、¼、1 倍速持续运行。 |
 | `seed` | `100064` | 生成当前场景的整数种子，范围为 0 至 2147483647。 |
-| `gpu` | `null` | 自动选择空闲 GPU。预检和启动都会核对所选物理卡与 CUDA 可见设备的 UUID。指定的卡忙或设备不匹配时会拒绝启动。 |
+| `gpu` | `null` | 自动选择空闲 GPU。选卡后，预检和启动都要求 CUDA 只能看到一张卡。操控台按 PCI 地址找到唯一的 `nvidia-smi` 记录，再核对所选卡的编号和 UUID。卡被占用或校验失败时，操控台会拒绝启动。 |
 
 `--batch` 禁止交互式 SSH 登录。操作记录默认保存在本机 `logs/actions.jsonl`，可以用 `--logs` 改变目录。这两个选项只接受命令行参数。
 
