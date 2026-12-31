@@ -528,12 +528,12 @@ def load_template() -> str:
     return "\n\n".join(f"## {name}" for name, _ in TEMPLATE_SECTIONS) + "\n"
 
 
-def _fetch_pr(pr_number: int) -> tuple[str, str]:
-    res = subprocess.run(
-        ["gh", "pr", "view", str(pr_number), "--json", "title,body"],
-        capture_output=True,
-        text=True,
-    )
+def _fetch_pr(pr_number: int, *, repo: str | None = None) -> tuple[str, str]:
+    cmd = ["gh", "pr", "view", str(pr_number)]
+    if repo:
+        cmd.extend(["--repo", repo])
+    cmd.extend(["--json", "title,body"])
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     if res.returncode != 0:
         raise SystemExit(f"error: gh pr view {pr_number} failed: {res.stderr.strip()}")
     data = json.loads(res.stdout)
@@ -558,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_lint = sub.add_parser("lint", help="check a PR title and/or body")
     p_lint.add_argument("--pr", type=int, help="fetch title and body via gh pr view")
+    p_lint.add_argument("--repo", help="target OWNER/REPO for --pr (e.g. Iron-Wph/RUABench)")
     p_lint.add_argument("--title", help="PR title string")
     p_lint.add_argument("--body-file", type=Path, help="path to Markdown PR body file")
     p_lint.add_argument(
@@ -569,6 +570,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_fix = sub.add_parser("fix", help="emit a cleaned PR body to stdout")
     p_fix.add_argument("--pr", type=int, help="fetch body via gh pr view")
+    p_fix.add_argument("--repo", help="target OWNER/REPO for --pr (e.g. Iron-Wph/RUABench)")
     p_fix.add_argument("--body-file", type=Path, help="path to Markdown PR body file")
     p_fix.add_argument(
         "--unwrap",
@@ -585,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "fix":
         if args.pr is not None:
-            _t, body = _fetch_pr(args.pr)
+            _t, body = _fetch_pr(args.pr, repo=args.repo)
         elif args.body_file is not None:
             body = args.body_file.read_text(encoding="utf-8")
         else:
@@ -597,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
     title: str | None = args.title
     body: str | None = None
     if args.pr is not None:
-        title, body = _fetch_pr(args.pr)
+        title, body = _fetch_pr(args.pr, repo=args.repo)
     if args.body_file is not None:
         body = args.body_file.read_text(encoding="utf-8")
     if title is None and body is None:

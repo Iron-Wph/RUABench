@@ -8,8 +8,9 @@ Write the GitHub review API payload as JSON (`json.dump`), lint it, then post it
 
 ```bash
 python3 .agents/skills/review-pr/lint_review.py template
-python3 .agents/skills/review-pr/lint_review.py lint --pr "$N" review.json
-python3 .agents/skills/review-pr/lint_review.py post --pr "$N" review.json
+python3 .agents/skills/review-pr/lint_review.py lint --repo "$REPO" --pr "$N" review.json
+python3 .agents/skills/review-pr/lint_review.py post --repo "$REPO" --pr "$N" review.json
+python3 .agents/skills/review-pr/lint_review.py update --repo "$REPO" --pr "$N" --review <id> review.json
 ```
 
 Payload shape:

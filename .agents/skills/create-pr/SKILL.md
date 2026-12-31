@@ -17,6 +17,7 @@ Exit code `1` means at least one ERROR. The same linter checks an open PR:
 
 ```bash
 python3 -I .agents/skills/create-pr/lint_pr.py lint --pr <N>
+python3 -I .agents/skills/create-pr/lint_pr.py lint --repo Iron-Wph/RUABench --pr <N>
 ```
 
 Rules come from [CONTRIBUTING.md](../../../CONTRIBUTING.md), [.github/PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md), and the `pr-title` job in [.github/workflows/ci.yml](../../../.github/workflows/ci.yml).

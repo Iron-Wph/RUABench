@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "max_cases": 20,
+  "max_per_class": 3,
+  "cases": [
+    {
+      "id": "pr13-rpent-nono-runtime",
+      "pr": 13,
+      "category": "tests",
+      "failure_class": "unverified-dependency-runtime",
+      "title": "RPent installer pinned revision requiring nono without provisioning or testing the sandbox binary",
+      "paths": ["scripts/install.sh", "policy/agent/rpent/README.md", "tests/test_nono_install.py"],
+      "detection_hint": "Verify newly required runtime binaries are installed and exercised end to end, not assumed from package install."
+    },
+    {
+      "id": "pr17-pi05-wave01-adapter-name",
+      "pr": 17,
+      "category": "correctness",
+      "failure_class": "stale-renamed-consumer",
+      "title": "pi05_wave01 server adapter referenced stale rbench_cuda name after rename to ruabench_cuda",
+      "paths": ["policy/vla/pi05_wave01/server.py"],
+      "detection_hint": "Sweep policy/ and ruabench/ for stale upstream package or adapter names when dependencies rename."
+    },
+    {
+      "id": "pr22-public-layouts-dir",
+      "pr": 22,
+      "category": "correctness",
+      "failure_class": "producer-consumer-contract-drift",
+      "title": "Evaluation --suite could not directly consume the directory produced by scripts/download_layouts.sh",
+      "paths": ["ruabench/runner/evaluation/run/batch.py", "ruabench/runner/evaluation/run/layouts.py", "scripts/download_layouts.sh"],
+      "detection_hint": "Trace producer scripts and CLI consumer flags together using the exact downloaded directory shape."
+    },
+    {
+      "id": "pr28-b-toolbox-01-pliers-pose",
+      "pr": 28,
+      "category": "correctness",
+      "failure_class": "offline-vs-realtime-physics-mismatch",
+      "title": "B-TOOLBOX-01 pliers spawned on narrow edge stayed upright offline yet tipped 86-91 deg with realtime colliders",
+      "paths": ["ruabench/task/config/motion_prediction/fetch_tool_from_box_dual/task.yaml"],
+      "detection_hint": "Check initial object poses and resting contact stability under both offline and realtime collider packs."
+    }
+  ]
+}
