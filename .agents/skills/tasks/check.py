@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check RUABench task catalogue, task/language configs, AST classes, and placeholders offline.
+"""Check RUABench task catalogue, configs, defaults refs, ranges, AST classes, and placeholders.
 
 Usage::
 
@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import route  # noqa: E402
 
 CATALOGUE_REL = "ruabench/task/catalogue.json"
+CONFIGS_DIR_REL = "ruabench/configs"
 PLACEHOLDER_RE = re.compile(r"/path/to/|\b(?:TODO|TBD|FIXME)\b")
 TASK_ID_LINE_RE = re.compile(r"^task_id:\s*['\"]?([^'\"#\n]+?)['\"]?\s*(?:#.*)?$", re.MULTILINE)
 
@@ -54,11 +55,7 @@ def _load_catalogue(root: Path) -> tuple[list[dict[str, Any]] | None, list[route
     if not cat_path.is_file():
         return None, [
             route.Finding(
-                "critical",
-                CATALOGUE_REL,
-                None,
-                "tasks/catalogue",
-                "catalogue.json is missing",
+                "critical", CATALOGUE_REL, None, "tasks/catalogue", "catalogue.json is missing"
             )
         ]
     try:
@@ -80,6 +77,133 @@ def _load_catalogue(root: Path) -> tuple[list[dict[str, Any]] | None, list[route
             )
         ]
     return data, []
+
+
+def _check_defaults_and_ranges(root: Path, rel: str, doc: dict[str, Any]) -> list[route.Finding]:
+    findings: list[route.Finding] = []
+    defaults = doc.get("defaults")
+    if isinstance(defaults, dict):
+        configs_root = root / CONFIGS_DIR_REL
+        for key, value in defaults.items():
+            # `scene` references external asset bundles staged via RUABENCH_USD_ASSETS.
+            if key == "scene" or not isinstance(value, str) or not value.endswith(".yaml"):
+                continue
+            target = configs_root / value
+            if not target.is_file():
+                findings.append(
+                    route.Finding(
+                        "major",
+                        rel,
+                        None,
+                        "tasks/defaults-ref",
+                        f"defaults.{key} target '{CONFIGS_DIR_REL}/{value}' does not exist",
+                    )
+                )
+
+    for section_name in ("parameters", "randomization"):
+        section = doc.get(section_name)
+        if not isinstance(section, dict):
+            continue
+        for key, value in section.items():
+            if (
+                "dwell" in key
+                and isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and value <= 0
+            ):
+                findings.append(
+                    route.Finding(
+                        "major",
+                        rel,
+                        None,
+                        "tasks/param-range",
+                        f"{section_name}.{key} must be positive, got {value!r}",
+                    )
+                )
+            if (
+                key.endswith("_range")
+                and isinstance(value, list)
+                and len(value) == 2
+                and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in value)
+                and value[0] > value[1]
+            ):
+                findings.append(
+                    route.Finding(
+                        "major",
+                        rel,
+                        None,
+                        "tasks/param-range",
+                        f"{section_name}.{key} has min > max ({value!r})",
+                    )
+                )
+    return findings
+
+
+def _check_task_doc(root: Path, path: Path, *, expected_task_id: str) -> list[route.Finding]:
+    rel = path.relative_to(root).as_posix()
+    findings: list[route.Finding] = []
+    if yaml is not None:
+        doc, err = _load_yaml(path)
+        if err is not None:
+            return [route.Finding("critical", rel, None, "tasks/yaml-syntax", err)]
+        actual_id = doc.get("task_id") if isinstance(doc, dict) else None
+        if isinstance(doc, dict):
+            findings.extend(_check_defaults_and_ranges(root, rel, doc))
+    else:
+        m = TASK_ID_LINE_RE.search(path.read_text(encoding="utf-8"))
+        actual_id = m.group(1).strip() if m else None
+    if actual_id != expected_task_id:
+        findings.append(
+            route.Finding(
+                "major",
+                rel,
+                None,
+                "tasks/task-config",
+                f"expected task_id '{expected_task_id}', found {actual_id!r}",
+            )
+        )
+    return findings
+
+
+def _check_language_doc(root: Path, path: Path, *, task_id: str) -> list[route.Finding]:
+    if yaml is None:
+        return []
+    rel = path.relative_to(root).as_posix()
+    doc, err = _load_yaml(path)
+    if err is not None:
+        return [route.Finding("critical", rel, None, "tasks/yaml-syntax", err)]
+    if not isinstance(doc, dict):
+        return [
+            route.Finding("major", rel, None, "tasks/language", f"{task_id}: expected YAML mapping")
+        ]
+    findings: list[route.Finding] = []
+    desc = doc.get("description")
+    if not isinstance(desc, str) or not desc.strip():
+        findings.append(
+            route.Finding(
+                "major",
+                rel,
+                None,
+                "tasks/language",
+                f"{task_id}: 'description' must be a non-empty string",
+            )
+        )
+    instructions = doc.get("instructions")
+    if (
+        not isinstance(instructions, list)
+        or not instructions
+        or not all(isinstance(item, str) and item.strip() for item in instructions)
+    ):
+        findings.append(
+            route.Finding(
+                "major",
+                rel,
+                None,
+                "tasks/language",
+                f"{task_id}: 'instructions' must be a non-empty list of non-empty strings",
+            )
+        )
+    return findings
 
 
 def _validate_catalogue_entry(
@@ -113,7 +237,6 @@ def _validate_catalogue_entry(
                 f"{task_id}: missing non-empty 'config' path",
             )
         )
-        config_path = None
     else:
         config_path = root / "ruabench" / "task" / config_rel
         if not config_path.is_file():
@@ -187,70 +310,6 @@ def _validate_catalogue_entry(
                 None,
                 "tasks/source-task",
                 f"{task_id}: source_task_id '{source_id}' not found in catalogue.json",
-            )
-        )
-    return findings
-
-
-def _check_task_doc(root: Path, path: Path, *, expected_task_id: str) -> list[route.Finding]:
-    rel = path.relative_to(root).as_posix()
-    if yaml is not None:
-        doc, err = _load_yaml(path)
-        if err is not None:
-            return [route.Finding("critical", rel, None, "tasks/yaml-syntax", err)]
-        actual_id = doc.get("task_id") if isinstance(doc, dict) else None
-    else:
-        m = TASK_ID_LINE_RE.search(path.read_text(encoding="utf-8"))
-        actual_id = m.group(1).strip() if m else None
-    if actual_id != expected_task_id:
-        return [
-            route.Finding(
-                "major",
-                rel,
-                None,
-                "tasks/task-config",
-                f"expected task_id '{expected_task_id}', found {actual_id!r}",
-            )
-        ]
-    return []
-
-
-def _check_language_doc(root: Path, path: Path, *, task_id: str) -> list[route.Finding]:
-    if yaml is None:
-        return []
-    rel = path.relative_to(root).as_posix()
-    doc, err = _load_yaml(path)
-    if err is not None:
-        return [route.Finding("critical", rel, None, "tasks/yaml-syntax", err)]
-    if not isinstance(doc, dict):
-        return [
-            route.Finding("major", rel, None, "tasks/language", f"{task_id}: expected YAML mapping")
-        ]
-    findings: list[route.Finding] = []
-    desc = doc.get("description")
-    if not isinstance(desc, str) or not desc.strip():
-        findings.append(
-            route.Finding(
-                "major",
-                rel,
-                None,
-                "tasks/language",
-                f"{task_id}: 'description' must be a non-empty string",
-            )
-        )
-    instructions = doc.get("instructions")
-    if (
-        not isinstance(instructions, list)
-        or not instructions
-        or not all(isinstance(item, str) and item.strip() for item in instructions)
-    ):
-        findings.append(
-            route.Finding(
-                "major",
-                rel,
-                None,
-                "tasks/language",
-                f"{task_id}: 'instructions' must be a non-empty list of non-empty strings",
             )
         )
     return findings
