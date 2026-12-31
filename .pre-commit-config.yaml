@@ -29,3 +29,18 @@ repos:
         stages: [commit-msg]
       - id: check-commit-signoff
         stages: [commit-msg]
+
+  - repo: local
+    hooks:
+      - id: ruabench-tasks-check
+        name: check task catalogue and configs
+        entry: python3 .agents/skills/tasks/check.py --ci
+        language: system
+        pass_filenames: false
+        files: ^ruabench/(task|configs)/
+      - id: ruabench-docs-check
+        name: check bilingual Markdown docs
+        entry: python3 .agents/skills/docs/check.py --ci
+        language: system
+        pass_filenames: false
+        files: ^(README|CONTRIBUTING)(\.zh-CN)?\.md$|^docs/

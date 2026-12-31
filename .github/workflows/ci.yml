@@ -40,8 +40,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 .agents/skills/code/check.py --ci
+          python3 .agents/skills/runtime/check.py --ci
           python3 .agents/skills/docs/check.py --ci
           python3 .agents/skills/tasks/check.py --ci
+          python3 .agents/skills/review-pr/eval_review.py validate
+      - name: Run agent skill tests
+        id: skill_tests
+        if: ${{ !cancelled() }}
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: uvx --with pytest --with pyyaml pytest -q -p no:cacheprovider .agents/skills/tests
       - name: Build sdist and wheel
         id: build
         if: ${{ !cancelled() }}
@@ -90,6 +98,7 @@ jobs:
             echo "| Ruff | ${{ steps.lint.outcome }} |"
             echo "| README links and media | ${{ steps.readmes.outcome }} |"
             echo "| Skill static gates | ${{ steps.skill_checks.outcome }} |"
+            echo "| Skill unit tests | ${{ steps.skill_tests.outcome }} |"
             echo "| Build | ${{ steps.build.outcome }} |"
             echo "| Wheel | ${{ steps.wheel.outcome }} |"
             echo "| Source distribution | ${{ steps.sdist.outcome }} |"
