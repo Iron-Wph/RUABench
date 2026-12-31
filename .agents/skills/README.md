@@ -9,6 +9,7 @@ An area skill owns part of the repository. It tells an agent what to read before
 | Skill | Owns |
 |---|---|
 | [code](code/SKILL.md) | code, tests, scripts, packaging, and CI: `ruabench/`, `policy/`, `tests/`, `scripts/`, `.github/`, `pyproject.toml`, `.pre-commit-config.yaml`, any `.py` or `.sh` file |
+| [runtime](runtime/SKILL.md) | runtime, env, runner, and policy adapters: `ruabench/env/`, `ruabench/runner/`, `policy/` |
 | [docs](docs/SKILL.md) | `README.md`, `README.zh-CN.md`, `CONTRIBUTING.md`, `CONTRIBUTING.zh-CN.md`, `docs/`, `scripts/skydive/README.md`, `scripts/skydive/README.zh-CN.md` |
 | [tasks](tasks/SKILL.md) | `ruabench/task/`, `ruabench/configs/`, `ruabench/core/{task_contract,clock,language,layout}.py` |
 
@@ -60,7 +61,7 @@ Both take `--base REF`. Unowned files are listed as unrouted. Skills load from t
 
 ## Add a skill
 
-Create `.agents/skills/<name>/SKILL.md` (`.claude/skills/<name>` resolves automatically through the directory symlink), update the tables here and in [AGENTS.md](../../AGENTS.md), and add offline CPU tests in `tests/test_skills.py`. Set `sys.dont_write_bytecode = True` before importing sibling helpers so `.agents/skills/` stays free of `__pycache__/`. An area skill must also declare `paths:` and ship `check.py` built on `route.check_parser`, `route.select`, and `route.report`.
+Create `.agents/skills/<name>/SKILL.md` (`.claude/skills/<name>` resolves automatically through the directory symlink), update the tables here and in [AGENTS.md](../../AGENTS.md), and add offline CPU tests under `.agents/skills/tests/`. Set `sys.dont_write_bytecode = True` before importing sibling helpers so `.agents/skills/` stays free of `__pycache__/`. An area skill must also declare `paths:` and ship `check.py` built on `route.check_parser`, `route.select`, and `route.report`.
 
 ## If a skill is not recognized
 

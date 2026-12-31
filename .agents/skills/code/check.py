@@ -27,6 +27,7 @@ import _shared_ast  # noqa: E402
 import route  # noqa: E402
 
 PACKAGE_ROOTS = ("ruabench", "policy")
+PACKAGE_PREFIXES = tuple(f"{pkg}/" for pkg in PACKAGE_ROOTS)
 DATA_SUFFIXES = frozenset({".yaml", ".yml", ".json", ".cpp", ".sh"})
 PRINT_EXEMPT_FILES = frozenset(
     {
@@ -248,12 +249,12 @@ def check_lazy_imports(
         targets = [
             p
             for p in paths
-            if p.endswith(".py")
-            and p.startswith(tuple(f"{pkg}/" for pkg in PACKAGE_ROOTS))
-            and (base / p).is_file()
+            if p.endswith(".py") and p.startswith(PACKAGE_PREFIXES) and (base / p).is_file()
         ]
     findings: list[route.Finding] = []
     for rel in targets:
+        if not route.session_once(f"lazy-file:{base}:{rel}"):
+            continue
         source = (base / rel).read_text(encoding="utf-8")
         for lineno, mod in _shared_ast.iter_top_level_heavy_imports(source, rel):
             findings.append(
@@ -269,86 +270,133 @@ def check_lazy_imports(
     return findings
 
 
-def check_defensive_attr_probes(
+def check_ast_hygiene(
     selection: route.Selection,
     root: Path | None = None,
 ) -> list[route.Finding]:
-    """Flag added hasattr or 3-arg getattr calls in ruabench/ and policy/."""
+    """Run diff-scoped AST rules on changed Python files under ruabench/, policy/, and tests/."""
     base = (root or route.REPO_ROOT).resolve()
-    prefixes = tuple(f"{pkg}/" for pkg in PACKAGE_ROOTS)
     findings: list[route.Finding] = []
     for change in selection.changes:
-        if (
-            change.status == "D"
-            or not change.path.endswith(".py")
-            or not change.path.startswith(prefixes)
-        ):
+        if change.status == "D" or not change.path.endswith(".py"):
             continue
         path = base / change.path
         if not path.is_file():
             continue
         source = path.read_text(encoding="utf-8")
-        for lineno, is_self, snippet in _shared_ast.iter_defensive_attr_probes(
-            source, change.path, allowed_lines=selection.lines(change)
-        ):
-            if is_self:
-                findings.append(
-                    route.Finding(
-                        "major",
-                        change.path,
-                        lineno,
-                        "code/defensive-attr-probe",
-                        f"defensive `{snippet}` probes `self`; initialize the attribute in "
-                        "`__init__` and access it directly",
-                    )
-                )
-            else:
+        allowed = selection.lines(change)
+
+        if change.path.startswith("tests/"):
+            for lineno, snippet in _shared_ast.iter_relative_cwd_reads_in_test(
+                source, change.path, allowed_lines=allowed
+            ):
                 findings.append(
                     route.Finding(
                         "minor",
                         change.path,
                         lineno,
-                        "code/defensive-attr-probe",
-                        f"added `{snippet}`; access RUABench objects directly (keep only "
-                        "for optional external or runtime-version APIs)",
+                        "code/cwd-in-test",
+                        f"relative path read `{snippet}` breaks when test_distribution.sh runs "
+                        "pytest from a temp dir; resolve from Path(__file__).resolve()",
                     )
                 )
-    return findings
+            continue
 
+        if not change.path.startswith(PACKAGE_PREFIXES):
+            continue
 
-def check_no_print(
-    selection: route.Selection,
-    root: Path | None = None,
-) -> list[route.Finding]:
-    """Flag added print() calls in runtime modules outside CLI entry points."""
-    base = (root or route.REPO_ROOT).resolve()
-    prefixes = tuple(f"{pkg}/" for pkg in PACKAGE_ROOTS)
-    findings: list[route.Finding] = []
-    for change in selection.changes:
-        if (
-            change.status == "D"
-            or not change.path.endswith(".py")
-            or not change.path.startswith(prefixes)
-            or change.path in PRINT_EXEMPT_FILES
+        for lineno, is_self, snippet in _shared_ast.iter_defensive_attr_probes(
+            source, change.path, allowed_lines=allowed
         ):
-            continue
-        path = base / change.path
-        if not path.is_file():
-            continue
-        source = path.read_text(encoding="utf-8")
-        for lineno in _shared_ast.iter_runtime_prints(
-            source, change.path, allowed_lines=selection.lines(change)
+            findings.append(
+                route.Finding(
+                    "major" if is_self else "minor",
+                    change.path,
+                    lineno,
+                    "code/defensive-attr-probe",
+                    (
+                        f"defensive `{snippet}` probes `self`; initialize the attribute in "
+                        "`__init__` and access it directly"
+                        if is_self
+                        else f"added `{snippet}`; access RUABench objects directly (keep only "
+                        "for optional external or runtime-version APIs)"
+                    ),
+                )
+            )
+        for lineno, snippet in _shared_ast.iter_frame_hacks(
+            source, change.path, allowed_lines=allowed
         ):
             findings.append(
                 route.Finding(
                     "major",
                     change.path,
                     lineno,
-                    "code/no-print",
-                    "added print() in runtime code; use logging or CLI output "
-                    "(or '# noqa: T201' when printing is intentional)",
+                    "code/frame-hack",
+                    f"call-frame inspection `{snippet}` couples runtime logic to caller layout",
                 )
             )
+        for lineno, snippet in _shared_ast.iter_path_layout_hacks(
+            source, change.path, allowed_lines=allowed
+        ):
+            findings.append(
+                route.Finding(
+                    "major",
+                    change.path,
+                    lineno,
+                    "code/path-layout-hack",
+                    f"repo-layout heuristic `{snippet}` breaks wheel/sdist installs",
+                )
+            )
+        for lineno, snippet in _shared_ast.iter_string_type_sniffs(
+            source, change.path, allowed_lines=allowed
+        ):
+            findings.append(
+                route.Finding(
+                    "minor",
+                    change.path,
+                    lineno,
+                    "code/string-type-sniff",
+                    f"string type comparison `{snippet}`; use isinstance or polymorphism",
+                )
+            )
+        for lineno, snippet in _shared_ast.iter_signature_sniffs(
+            source, change.path, allowed_lines=allowed
+        ):
+            findings.append(
+                route.Finding(
+                    "minor",
+                    change.path,
+                    lineno,
+                    "code/signature-sniff",
+                    f"signature sniffing `{snippet}`; prefer an explicit interface or keyword arg",
+                )
+            )
+        for lineno, snippet in _shared_ast.iter_cross_private_access(
+            source, change.path, allowed_lines=allowed
+        ):
+            findings.append(
+                route.Finding(
+                    "minor",
+                    change.path,
+                    lineno,
+                    "code/cross-private-access",
+                    f"cross-object private access `{snippet}`; expose a public method or property",
+                )
+            )
+        if change.path not in PRINT_EXEMPT_FILES:
+            for lineno in _shared_ast.iter_runtime_prints(
+                source, change.path, allowed_lines=allowed
+            ):
+                findings.append(
+                    route.Finding(
+                        "major",
+                        change.path,
+                        lineno,
+                        "code/no-print",
+                        "added print() in runtime code; use logging or CLI output "
+                        "(or '# noqa: T201' when printing is intentional)",
+                    )
+                )
     return findings
 
 
@@ -365,14 +413,14 @@ def check_shell_syntax(paths: list[str], root: Path | None = None) -> list[route
     for rel in sh_paths:
         res = subprocess.run(["bash", "-n", rel], cwd=base, capture_output=True, text=True)
         if res.returncode != 0:
-            detail = (res.stderr.strip() or res.stdout.strip()).splitlines()[0:1]
+            lines = (res.stderr.strip() or res.stdout.strip()).splitlines()
             findings.append(
                 route.Finding(
                     "critical",
                     rel,
                     None,
                     "code/shell-syntax",
-                    detail[0] if detail else "bash -n failed",
+                    lines[0] if lines else "bash -n failed",
                 )
             )
     return findings
@@ -430,14 +478,11 @@ def main(argv: list[str] | None = None) -> int:
     if "pyproject.toml" in {c.path for c in selection.changes}:
         findings.extend(check_package_data())
     else:
-        data_paths = frozenset(
-            p for p in live_paths if p.startswith(tuple(f"{pkg}/" for pkg in PACKAGE_ROOTS))
-        )
+        data_paths = frozenset(p for p in live_paths if p.startswith(PACKAGE_PREFIXES))
         if any(Path(p).suffix in DATA_SUFFIXES for p in data_paths):
             findings.extend(check_package_data(only_paths=data_paths))
     findings.extend(check_lazy_imports(paths=live_paths))
-    findings.extend(check_defensive_attr_probes(selection))
-    findings.extend(check_no_print(selection))
+    findings.extend(check_ast_hygiene(selection))
     findings.extend(check_shell_syntax(live_paths))
     return route.report("code", findings)
 

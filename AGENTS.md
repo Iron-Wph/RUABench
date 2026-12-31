@@ -66,7 +66,8 @@ python3 .agents/skills/route.py check --ci
 - `ruabench/configs/` – default runtime, simulation, scene, devices, cuRobo, camera, rendering, and robot YAML configs.
 - `policy/` – policy adapters and launch scripts (`common/`, `vla/`, `wam/`, `agent/rpent/`).
 - `scripts/` – install, asset/layout download scripts, and the Skydive console (`scripts/skydive/`).
-- `tests/` – offline CPU and distribution tests (`test_catalogue.py`, `test_readmes.py`, `test_skills.py`, and others).
+- `tests/` – offline CPU and distribution tests (`test_catalogue.py`, `test_readmes.py`, and others).
+- `.agents/skills/` – shared agent skills, static checkers, and skill tests (`.agents/skills/tests/`).
 - `.github/` – CI workflow (`workflows/ci.yml`), PR/issue templates, and check scripts (`check_readmes.py`, `test_distribution.sh`, `gpu_smoke.py`).
 
 ## Rules CI and reviewers enforce
@@ -93,6 +94,7 @@ Skills live in `.agents/skills/<name>/SKILL.md`, and `.claude/skills` symlinks t
 | Files | Skill |
 |---|---|
 | Code, tests, scripts, packaging, and CI: `ruabench/`, `policy/`, `tests/`, `scripts/`, `.github/`, `pyproject.toml`, `.pre-commit-config.yaml`, any `.py` or `.sh` file | `code` |
+| Runtime, env, runner, and policy adapters: `ruabench/env/`, `ruabench/runner/`, `policy/` | `runtime` |
 | Docs: `README.md`, `README.zh-CN.md`, `CONTRIBUTING.md`, `CONTRIBUTING.zh-CN.md`, `docs/`, `scripts/skydive/README*.md` | `docs` |
 | Tasks and configs: `ruabench/task/`, `ruabench/configs/`, `ruabench/core/{task_contract,clock,language,layout}.py` | `tasks` |
 

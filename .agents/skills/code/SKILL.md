@@ -1,6 +1,6 @@
 ---
 name: code
-description: "RUABench code, tests, scripts, packaging, and CI (ruabench/, policy/, tests/, scripts/, .github/, pyproject.toml, .pre-commit-config.yaml, any .py or .sh file): read before editing, then run read-only checks. Covers RUABench design patterns (extension via registries and configs, optional simulator lazy imports, package-data sync, comparability, minimal defensive checks), Ruff conventions, and offline test design."
+description: "RUABench code, tests, scripts, packaging, and CI (ruabench/, policy/, tests/, scripts/, .github/, pyproject.toml, .pre-commit-config.yaml, any .py or .sh file): read before editing, then run read-only checks. Covers RUABench design patterns (extension via registries and configs, optional simulator lazy imports, package-data sync, comparability, minimal defensive checks), AST hygiene checks, Ruff conventions, and offline test design."
 paths:
   - ruabench/**
   - policy/**
@@ -15,7 +15,7 @@ paths:
 
 # Code
 
-RUABench's design patterns are in [patterns.md](patterns.md), and repository-wide rules live in [AGENTS.md](../../../AGENTS.md). Task catalogue and YAML consistency rules live in [tasks](../tasks/SKILL.md), and bilingual documentation rules live in [docs](../docs/SKILL.md).
+RUABench's design patterns are in [patterns.md](patterns.md), and repository-wide rules live in [AGENTS.md](../../../AGENTS.md). Runtime/env/policy contracts live in [runtime](../runtime/SKILL.md), task catalogue rules live in [tasks](../tasks/SKILL.md), and bilingual documentation rules live in [docs](../docs/SKILL.md).
 
 ## Write
 
@@ -44,7 +44,13 @@ Findings use the shared format of [README.md](../README.md#findings):
 | `code/package-data` | major | a shipped `.yaml`, `.yml`, `.json`, `.cpp`, or `.sh` file under `ruabench/` or `policy/` not matched by `pyproject.toml` `[tool.setuptools.package-data]` |
 | `code/lazy-import` | major | a module top-level import of `isaacsim`, `omni`, `pxr`, `isaaclab`, `curobo`, `warp`, or `carb` under `ruabench/` or `policy/` |
 | `code/defensive-attr-probe` | major or minor | an added `hasattr` or 3-arg `getattr(..., default)` in `ruabench/` or `policy/` (`major` for `self`, `minor` otherwise — reserve for optional external or runtime-version APIs) |
+| `code/frame-hack` | major | an added `sys._getframe`, `inspect.currentframe`, or `inspect.stack` call under `ruabench/` or `policy/` |
+| `code/path-layout-hack` | major | an added `Path(__file__)...parents[N]` (`N >= 3`), nested `dirname`, `PYTHONPATH` mutation, or `site-packages` string check under `ruabench/` or `policy/` |
+| `code/string-type-sniff` | minor | an added `type(x).__name__` or `__module__` comparison against a string literal |
+| `code/signature-sniff` | minor | an added `inspect.signature(...)` call under `ruabench/` or `policy/` |
+| `code/cross-private-access` | minor | an added read of another object's `_private` attribute across names (excluding `self`, `cls`, `super()`) |
 | `code/no-print` | major | an added `print(...)` call in `ruabench/` or `policy/` outside `ruabench/runner/cli.py`, `ruabench/runner/__main__.py`, `if __name__ == "__main__":`, or `# noqa: T201` |
+| `code/cwd-in-test` | minor | an added `Path("relative/...").read_text/open/exists` in `tests/`, which breaks when `test_distribution.sh` runs pytest from a temp dir |
 | `code/shell-syntax` | critical | a changed `.sh` file that fails `bash -n` |
 | `code/public-content` | major | `.github/scripts/check_public_content.py` fails when present in the checkout |
 
