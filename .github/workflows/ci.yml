@@ -35,6 +35,13 @@ jobs:
         id: readmes
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/check_readmes.py
+      - name: Check agent skill static gates
+        id: skill_checks
+        if: ${{ !cancelled() }}
+        run: |
+          python3 .agents/skills/code/check.py --ci
+          python3 .agents/skills/docs/check.py --ci
+          python3 .agents/skills/tasks/check.py --ci
       - name: Build sdist and wheel
         id: build
         if: ${{ !cancelled() }}
@@ -82,6 +89,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Ruff | ${{ steps.lint.outcome }} |"
             echo "| README links and media | ${{ steps.readmes.outcome }} |"
+            echo "| Skill static gates | ${{ steps.skill_checks.outcome }} |"
             echo "| Build | ${{ steps.build.outcome }} |"
             echo "| Wheel | ${{ steps.wheel.outcome }} |"
             echo "| Source distribution | ${{ steps.sdist.outcome }} |"
